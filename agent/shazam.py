@@ -9,6 +9,10 @@ import wave
 import numpy as np
 
 
+class Throttled(Exception):
+    """The provider requested a pause before another fingerprint."""
+
+
 def parse_shazam(data, elapsed):
     track = data.get("track")
     matches = data.get("matches")
@@ -36,14 +40,28 @@ def parse_shazam(data, elapsed):
 
 
 async def fingerprint(x, rate):
+    from aiohttp_retry import ExponentialRetry
     from shazamio import Shazam
+    from shazamio.client import HTTPClient
+    from shazamio.exceptions import RateLimited
 
     start = time.monotonic()
     with io.BytesIO() as data:
         with wave.open(data, "wb") as wav:
             wav.setparams((1, 2, rate, 0, "NONE", ""))
             wav.writeframes(np.clip(x * 32767, -32768, 32767).astype("<i2").tobytes())
-        async with Shazam() as recognizer, asyncio.timeout(15):
-            # recognize(bytes) uses shazamio-core on the Pi, then submits its signature.
-            result = await recognizer.recognize(data.getvalue())
+        # The listener owns retries and accounts for each attempt in its budget.
+        # Disable the SDK's internal retries, including retries on 429.
+        async with (
+            HTTPClient(retry_options=ExponentialRetry(attempts=1)) as http,
+            Shazam(http_client=http) as recognizer,
+            asyncio.timeout(25),
+        ):
+            try:
+                # ShazamIO decodes locally and submits the signature only.
+                result = await recognizer.recognize(data.getvalue())
+            except RateLimited as exc:
+                raise Throttled from exc
+    if not isinstance(result, dict) or "matches" not in result:
+        raise ValueError("Unexpected recognition response")
     return parse_shazam(result, len(x) / rate + time.monotonic() - start)

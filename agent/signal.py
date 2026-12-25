@@ -67,7 +67,13 @@ class Detector:
         flatness = np.exp(np.log(center).mean()) / center.mean()
         # The TM20 rolls off both ends of the spectrum. Count sustained tonal
         # frames even when the cymbals are quiet or bass is mostly harmonics.
+        body = power[round(200 * 4096 / self.rate) : round(500 * 4096 / self.rate)].sum() / total
         tonal = bass > 0.008 and treble > 0.00055 and flatness < 0.72
+        if self.audio.maxlen == 48:
+            # The conference mic can shift nearly all of a loud record's
+            # energy above 200 Hz. Require midrange structure and highs in
+            # that case, still rejecting hum and spectrally flat noise.
+            tonal |= body > 0.009 and treble > 0.012 and flatness < 0.81
         self.votes.append(bool(loud and tonal))
         self.audio.append(x)
         n = self.rate // 50

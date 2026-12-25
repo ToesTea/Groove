@@ -147,7 +147,9 @@ class Playback:
             # clock agree. A replay, a visibility change or a new track starts a play.
             resume = get(db, "resume", {})
             if resume and abs(now - resume["anchor"] - pos) <= 9:
-                previous = db.scalar(select(Play).order_by(Play.id.desc()).limit(1))
+                previous = db.scalar(
+                    select(Play).order_by(Play.started.desc(), Play.id.desc()).limit(1)
+                )
                 if (
                     previous
                     and previous.id == resume["id"]

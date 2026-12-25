@@ -44,6 +44,27 @@ def test_runout():
         assert not periodic(np.ones(400), rpm)
 
 
+def test_conference_mic_with_weak_bass():
+    d = Detector(48000, seconds=12)
+    rng = np.random.default_rng(128)
+    for _ in range(52):
+        d.push(rng.normal(0, 0.1, 12000), -48)
+    assert not d.music
+    for _ in range(9):
+        d.push(np.zeros(12000), -48)
+    spectrum = np.zeros(6001, dtype=complex)
+    spectrum[[80, 175, 450, 1100]] = [20, 100, 75, 50]
+    block = np.fft.irfft(spectrum)
+    for _ in range(47):
+        d.push(block, -48)
+    assert not d.music
+    d.push(block, -48)
+    assert d.music and len(d.sample()) == 12 * 48000
+    for _ in range(8):
+        d.push(np.zeros(12000), -48)
+    assert d.interrupted and not d.audio
+
+
 def test_budget(tmp_path):
     b = Budget(tmp_path)
     assert b.reserve(1)

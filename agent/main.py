@@ -14,7 +14,7 @@ import httpx
 import psutil
 
 from .recognize import Budget, audd
-from .shazam import fingerprint
+from .shazam import Throttled, fingerprint
 from .signal import Detector
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -87,6 +87,7 @@ class Agent:
         self.last_audio = 0
         self.backoff = 30
         self.last_attempt = -100
+        self.cooldown = 0
 
     def stop(self):
         if self.upload:
@@ -136,6 +137,7 @@ class Agent:
         self.stream.start()
         self.detector = Detector(rate, seconds=12 if self.provider == "shazamio" else 8)
         self.state = "idle"
+        self.backoff = 30
         self.last_audio = time.monotonic()
         log("input_open", rate=rate)
 
@@ -216,16 +218,24 @@ class Agent:
             except Exception as exc:
                 # Provider libraries raise several transport and decoder exceptions.
                 # Never log payloads, signature data or credentials.
+                if isinstance(exc, Throttled):
+                    self.cooldown = now + 300
                 log("provider_error", kind=type(exc).__name__)
                 self.result = "error"
                 self.state = "unavailable"
             self.upload = None
-            self.backoff = 30 if self.match else min(600, self.backoff * 2)
-            self.next_check = now + (cfg["interval"] if self.match else self.backoff)
+            if self.match:
+                self.backoff = 30
+                self.next_check = now + cfg["interval"]
+            else:
+                # The first transient failure should not cost a whole song.
+                self.next_check = now + self.backoff
+                self.backoff = min(300, self.backoff * 2)
             self.deadline = None
         elif (
             dsp.music
             and not self.upload
+            and now >= self.cooldown
             and now - self.last_attempt >= 20
             and (now >= self.next_check or (self.deadline and now >= self.deadline + 8))
         ):
