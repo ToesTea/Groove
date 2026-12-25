@@ -1,0 +1,66 @@
+{
+  "artist": "Massive Attack",
+  "album": "Mezzanine",
+  "year": 1998,
+  "genre": "Electronic",
+  "label": "Virgin",
+  "size": 12,
+  "rpm": 33,
+  "tracks": [
+    {
+      "side": "A",
+      "title": "Angel",
+      "duration": 378
+    },
+    {
+      "side": "A",
+      "title": "Risingson",
+      "duration": 298
+    },
+    {
+      "side": "A",
+      "title": "Teardrop",
+      "duration": 329
+    },
+    {
+      "side": "B",
+      "title": "Inertia Creeps",
+      "duration": 356
+    },
+    {
+      "side": "B",
+      "title": "Exchange",
+      "duration": 251
+    },
+    {
+      "side": "B",
+      "title": "Dissolved Girl",
+      "duration": 367
+    },
+    {
+      "side": "C",
+      "title": "Man Next Door",
+      "duration": 355
+    },
+    {
+      "side": "C",
+      "title": "Black Milk",
+      "duration": 380
+    },
+    {
+      "side": "C",
+      "title": "Mezzanine",
+      "duration": 354
+    },
+    {
+      "side": "D",
+      "title": "Group Four",
+      "duration": 493
+    },
+    {
+      "side": "D",
+      "title": "(Exchange)",
+      "duration": 248
+    }
+  ]
+}

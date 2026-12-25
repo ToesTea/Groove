@@ -46,6 +46,14 @@ async def fingerprint(x, rate):
     from shazamio.exceptions import RateLimited
 
     start = time.monotonic()
+    # Suppress table vibration when low frequencies dominate the microphone.
+    # This affects fingerprinting alone. The meter uses the original levels.
+    spectrum = np.fft.rfft(x)
+    low = round(155 * len(x) / rate)
+    if np.sum(abs(spectrum[:low]) ** 2) > 0.7 * np.sum(abs(spectrum) ** 2):
+        spectrum[:low] *= 0.08
+        x = np.fft.irfft(spectrum, n=len(x))
+        x = x * (0.95 / max(float(abs(x).max()), 0.001))
     with io.BytesIO() as data:
         with wave.open(data, "wb") as wav:
             wav.setparams((1, 2, rate, 0, "NONE", ""))

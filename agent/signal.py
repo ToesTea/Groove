@@ -32,6 +32,7 @@ class Detector:
         self.audio = deque(maxlen=seconds * 4)
         self.envelope = deque(maxlen=400)
         self.votes = deque(maxlen=32)
+        self.energy = deque(maxlen=16)
         self.quiet = 0
         self.frame = {"bands": [0] * 24, "level": 0}
         self.music = False
@@ -79,6 +80,15 @@ class Detector:
             # energy above 200 Hz. Require midrange structure and highs in
             # that case, still rejecting hum and spectrally flat noise.
             tonal |= body > 0.009 and treble > 0.012 and flatness < 0.81
+            # Bass-heavy records can mask the highs on a conference mic.
+            # Require changing dynamics and harmonics to exclude steady hum.
+            self.energy.append(float(db))
+            tonal |= (
+                bass > 0.65
+                and body > 0.0007
+                and flatness < 0.48
+                and max(self.energy) - min(self.energy) > 3
+            )
         self.votes.append(bool(loud and tonal))
         self.audio.append(x)
         n = self.rate // 50

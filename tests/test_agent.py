@@ -72,6 +72,20 @@ def test_budget(tmp_path):
     assert not b.reserve(0)
 
 
+def test_bass_heavy_record_and_steady_hum():
+    d = Detector(48000, seconds=12)
+    spectrum = np.zeros(6001, dtype=complex)
+    spectrum[[23, 46, 92, 178]] = [2200, 250, 210, 80]
+    block = np.fft.irfft(spectrum)
+    for _ in range(52):
+        d.push(block, -48)
+    assert not d.music
+    for index in range(52):
+        d.push(block * (0.35 if index % 3 else 1), -48)
+    assert d.music
+    assert len(d.levels) == 4 and all(0 <= v <= 31 for v in d.levels)
+
+
 def test_selection():
     inputs = {"default": 0, "USB Mic": 1}
     assert choose(inputs, "") == 1

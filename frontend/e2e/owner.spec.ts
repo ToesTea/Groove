@@ -9,6 +9,7 @@ test("Owner creates a record and publishes authenticated metadata", async ({
   await page.getByText("Sign in").click();
   await page.getByLabel("Enable microphone").check();
   await page.getByLabel("Allow AudD sample uploads").check();
+  await page.getByLabel("Share aggregated meters while playing").check();
   await page.getByText("Save settings").click();
   await expect(page.getByRole("status")).toContainText("Settings saved");
   await page.getByRole("button", { name: "Records", exact: true }).click();
@@ -25,6 +26,7 @@ test("Owner creates a record and publishes authenticated metadata", async ({
     seq: 1,
     state: "playing",
     match: { title: "Test track", artist: "Test Artist", position: 70 },
+    wave: [2, 15, 23, 8],
     status: {},
   };
   const response = await request.post(address + "/api/pi/update", {
@@ -41,6 +43,15 @@ test("Owner creates a record and publishes authenticated metadata", async ({
     "200",
   );
   await expect(page.getByText("keep private")).toHaveCount(0);
+  const bars = page.locator(".wave path");
+  await expect(bars).toHaveCount(150);
+  expect(await bars.nth(147).getAttribute("d")).not.toEqual(
+    await bars.nth(148).getAttribute("d"),
+  );
+  await expect(page.locator("footer")).toContainText("33⅓");
+  await expect(page.locator("footer")).toContainText("01");
+  await expect(page.locator("footer")).toContainText("~02:");
+  await expect(page.locator(".times")).toContainText("03:20");
   const records = await request.get(address + "/api/records");
   expect(await records.text()).not.toContain("keep private");
 });
