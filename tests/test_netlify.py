@@ -76,3 +76,16 @@ def test_publication():
         live["demo"] = True
         with pytest.raises(ValueError):
             pub.tick()
+
+
+def test_catalog_estimate_requires_a_unique_match():
+    key = ("Song", "Artist", "Album")
+    song = {
+        "title": "Song",
+        "artist-credit": [{"name": "Artist"}],
+        "releases": [{"title": "Album"}],
+        "length": 234100,
+    }
+    assert Publisher.duration({"recordings": [song]}, key) == 234
+    assert Publisher.duration({"recordings": [song, {**song, "length": 200000}]}, key) == 0
+    assert Publisher.duration({"recordings": [song]}, ("Song", "Artist", "Other")) == 0

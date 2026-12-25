@@ -76,6 +76,7 @@ class Playback:
             self.state = "idle" if new.mic else "muted"
         self.config = new
         put(db, "config", new.model_dump())
+        put(db, "resume", {})
         self.revision += 1
 
     def position(self, now):
@@ -141,8 +142,37 @@ class Playback:
         pos = min(m.position, t["duration"] or 14400)
         confidence = "pressing" if record else "provider"
         p = self.current
+        if not p and pos > 25:
+            # Resume a brief dropout only when both the identity and the provider
+            # clock agree. A replay, a visibility change or a new track starts a play.
+            resume = get(db, "resume", {})
+            if resume and abs(now - resume["anchor"] - pos) <= 9:
+                previous = db.scalar(select(Play).order_by(Play.id.desc()).limit(1))
+                if (
+                    previous
+                    and previous.id == resume["id"]
+                    and previous.confidence in ("provider", "pressing")
+                    and previous.hidden == (not self.config.public)
+                    and 0 <= now - previous.started - previous.seconds < 90
+                    and all(
+                        normalized(t[k]) == normalized(previous.track[k])
+                        for k in ("title", "artist", "album")
+                    )
+                ):
+                    self.session = previous.session
+                    self.since = db.scalar(
+                        select(func.min(Play.started)).where(Play.session == self.session)
+                    )
+                    self.state = "playing"
+                    self.current = p = previous
+                    self.stamp = p.started
+                    self.anchor = now - pos
+                    self.side_end = 0
+                    self.revision += 1
         same = p and all(normalized(t[k]) == normalized(p.track[k]) for k in ("title", "artist"))
         if same and not (self.position(now) > 55 and pos < 15 and self.position(now) - pos > 45):
+            if not t["duration"] and p.track["duration"] >= pos and p.track["album"] == t["album"]:
+                t["duration"] = p.track["duration"]
             self.anchor = now - pos
             if p.confidence != confidence or p.track != t:
                 self.revision += 1
@@ -153,6 +183,7 @@ class Playback:
             self.save(db, now)
         else:
             self.start(db, t, record, idx, pos, now, confidence)
+        put(db, "resume", {"anchor": self.anchor, "id": self.current.id})
         self.misses = 0
         self.runout = False
 

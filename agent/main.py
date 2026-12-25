@@ -105,6 +105,14 @@ class Agent:
     def open(self):
         dev = choose(self.devices, self.cfg["device"])
         rate = int(self.sd.query_devices(dev, "input")["default_samplerate"])
+        if self.provider == "shazamio" and rate != 48000:
+            try:
+                self.sd.check_input_settings(
+                    device=dev, samplerate=48000, channels=1, dtype="float32"
+                )
+                rate = 48000
+            except self.sd.PortAudioError:
+                pass
         if rate not in (32000, 44100, 48000, 96000):
             rate = 48000
         q = self.samples
@@ -126,7 +134,7 @@ class Agent:
             callback=callback,
         )
         self.stream.start()
-        self.detector = Detector(rate)
+        self.detector = Detector(rate, seconds=12 if self.provider == "shazamio" else 8)
         self.state = "idle"
         self.last_audio = time.monotonic()
         log("input_open", rate=rate)
@@ -244,7 +252,11 @@ class Agent:
 
     async def run(self):
         async with (
-            httpx.AsyncClient(timeout=4, trust_env=False) as cloud,
+            # The heartbeat cadence matches Uvicorn's idle timeout. Retire
+            # pooled connections earlier so a new event never races a close.
+            httpx.AsyncClient(
+                timeout=4, trust_env=False, limits=httpx.Limits(keepalive_expiry=2)
+            ) as cloud,
             httpx.AsyncClient(timeout=12, trust_env=False) as provider,
         ):
             try:

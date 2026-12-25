@@ -23,13 +23,13 @@ def periodic(envelope, rpm):
 
 
 class Detector:
-    def __init__(self, rate):
+    def __init__(self, rate, seconds=8):
         self.rate = rate
         self.window = np.hanning(4096)
         self.edges = np.unique(
             np.geomspace(3, min(1800, round(15000 * 4096 / rate)), 25).astype(int)
         )
-        self.audio = deque(maxlen=32)
+        self.audio = deque(maxlen=seconds * 4)
         self.envelope = deque(maxlen=400)
         self.votes = deque(maxlen=32)
         self.quiet = 0
@@ -40,6 +40,7 @@ class Detector:
         self.runout = False
         self.block = 0
         self.last_music = 0
+        self.hold_blocks = 4 * (60 if seconds == 12 else 16)
 
     def push(self, block, threshold, side_end=False, rpm=33):
         x = block.astype(np.float32, copy=False)
@@ -64,7 +65,10 @@ class Detector:
         treble = power[round(3500 * 4096 / self.rate) :].sum() / total
         center = spectrum[4:500] + 1e-10
         flatness = np.exp(np.log(center).mean()) / center.mean()
-        self.votes.append(bool(loud and bass > 0.018 and treble > 0.003 and flatness < 0.78))
+        # The TM20 rolls off both ends of the spectrum. Count sustained tonal
+        # frames even when the cymbals are quiet or bass is mostly harmonics.
+        tonal = bass > 0.008 and treble > 0.00055 and flatness < 0.72
+        self.votes.append(bool(loud and tonal))
         self.audio.append(x)
         n = self.rate // 50
         chunks = x[: 12 * n].reshape(12, n)
@@ -78,11 +82,15 @@ class Detector:
         self.block += 1
         self.quiet = 0 if loud else self.quiet + 1
         self.interrupted = self.quiet >= 8
-        self.music = len(self.votes) == 32 and sum(self.votes) >= 23 and self.quiet == 0
+        self.music = (
+            len(self.audio) == self.audio.maxlen and sum(self.votes) >= 18 and self.quiet == 0
+        )
         if self.music:
             self.active = True
             self.last_music = self.block
-        if self.active and self.block - self.last_music > 64:
+        # A soft bridge can lack upper harmonics. Keep an existing match
+        # through short spectral changes, still stopping after two seconds of silence.
+        if self.active and self.block - self.last_music > self.hold_blocks:
             self.interrupted = True
         if self.interrupted:
             self.active = False
@@ -92,6 +100,6 @@ class Detector:
             self.runout = bool(side_end and periodic(self.envelope, rpm))
 
     def sample(self):
-        if not self.music or len(self.audio) < 32:
+        if not self.music or len(self.audio) != self.audio.maxlen:
             raise ValueError("Music gate closed")
         return np.concatenate(self.audio)

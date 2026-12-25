@@ -137,3 +137,15 @@ def test_runout_state(admin, rec):
     update(admin, 2, "runout", None)
     d = admin.get("/api/live").json()
     assert d["state"] == "finished" and d["runout"]
+
+
+def test_short_dropout_continuity(admin):
+    config(admin)
+    update(admin, 1, pos=80)
+    update(admin, 2, state="idle", title=None)
+    update(admin, 3, pos=81)
+    assert admin.get("/api/live").json()["state"] == "playing"
+    assert len(admin.get("/api/history").json()) == 1
+    update(admin, 4, state="idle", title=None)
+    update(admin, 5, pos=3)
+    assert len(admin.get("/api/history").json()) == 2

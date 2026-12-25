@@ -8,7 +8,7 @@ Netlify serves the public React build, a small Function at `/api/*` and a site-w
 2. On the build machine run `npm --prefix frontend ci` and `npm --prefix frontend run build` without VITE_NETLIFY. Copy agent, backend, migrations, alembic.ini, frontend/dist and ops to a clean directory on the Pi. Exclude all credentials, databases, recordings and development environments.
 3. On the Pi run `GROOVE_SITE=https://your-site.netlify.app bash ops/install-device.sh` from that directory as the normal login user. The live installation uses the script's default origin. This generates separate credentials in `~/.config/groove`. It prints only the random publisher token's SHA-256 verifier. Installations use Europe/Vienna or the system timezone set on the Pi.
 4. Set `GROOVE_VERIFIER` for Netlify Functions to your verifier if deploying a new device. The included fallback verifier pairs this installation. Never enter the actual publish token on Netlify or in Git. Attach the repository's main branch to the Netlify site with the root netlify.toml. The frontend build base, command, publish path and Functions directory are in that file. New sites should replace the fallback verifier before publishing.
-5. Check `/api/live` for a fresh idle or playing response. The Pi automatically retries failed updates. Public records, cover uploads and up to 5,000 recent visible plays sync when the library revision changes. Public statistics use this history window. The Pi keeps the full history. The visualizer is local only. Disabling publication hides new plays and live status, while previously published history stays accessible.
+5. Check `/api/live` for a fresh idle or playing response. The Pi automatically retries failed updates. Public records, cover uploads and up to 5,000 recent visible plays sync when the library revision changes and once a minute while playing. Public statistics use this history window. The Pi keeps the full history. The visualizer is local only. Disabling publication hides new plays and live status, while previously published history stays accessible.
 
 ## Owner access
 
@@ -16,7 +16,7 @@ From the PC, keep an SSH session open with `ssh -N -L 127.0.0.1:8125:127.0.0.1:8
 
 On the Pi use `systemctl --user status groove-{listener,web,publish}` to check services. To stop listening immediately run `systemctl --user stop groove-listener` or mute the mic. Use the dashboard to persistently switch capture off. Logs are available via `journalctl --user -u groove-listener -u groove-publish`. Database and backups live under `~/.local/share/groove/db`.
 
-ShazamIO 0.9.0 computes fingerprints in RAM and sends signatures to Shazam. This unofficial service can change or stop working. It has no AudD fallback. The installer uses a 65-second recheck and a 4,000 request monthly local cap. A matched pressing supplies track duration and side data. Unknown durations show an estimate. Netlify deployments, traffic and compute consume plan credits. Monitor the team's usage.
+ShazamIO 0.9.0 computes fingerprints in RAM and sends signatures to Shazam. This unofficial service can change or stop working. It has no AudD fallback. The installer uses a 65-second recheck and a 4,000 request monthly local cap. A matched pressing supplies track duration and side data. For missing durations the publisher asks MusicBrainz for the public title, artist and album. It uses an unambiguous match as an estimate. Without a match only elapsed time is shown. Netlify deployments, traffic and compute consume plan credits. Monitor the team's usage.
 
 ## Verification
 

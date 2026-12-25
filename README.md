@@ -1,19 +1,20 @@
 # GROOVE
 
-A listening log and live display for a physical record player. The speakers feed the microphone acoustically. The Pi sends metadata to a persistent server. Visitors can see the record and browse the library while the Pi is offline.
+A listening log and live display for a physical record player. Visit [GROOVE](https://grovve.netlify.app/) or see the [Netlify and Pi setup](docs/netlify.md) for deployment, owner access, microphone controls and backups. Visitors can browse the last synced library when the Pi is offline.
 
 ```mermaid
 flowchart TD
     A[Turntable] --> B[Edifier speakers]
     B -->|Room sound| C[Conference microphone]
     C --> D[Raspberry Pi]
-    D -->|Short samples with opt-in| E[AudD recognition]
+    D -->|Music fingerprints| E[Shazam via ShazamIO]
     E -->|Metadata and offset| D
-    D -->|Authenticated outbound HTTPS| F[Cloud backend]
-    F --> G[(SQLite and backups)]
-    F -->|REST and WebSockets| H[Public website]
+    D --> G[(SQLite and backups)]
+    D -->|Authenticated public metadata| F[Netlify Function]
+    F --> K[(Netlify Blobs)]
+    F --> H[Public website]
     H --> I[Visitors worldwide]
-    F --> J[Private owner dashboard]
+    D -->|SSH tunnel| J[Private owner dashboard]
 ```
 
 ## Try the interactive demo
@@ -56,7 +57,7 @@ The optional local device process runs on the same host as the local backend. Pu
 
 For a Pi connected to this PC over the home network, follow [the local SSH setup](docs/pi.md#option-1--use-this-windows-pc-without-public-hosting). This mode keeps the backend on the PC and needs no public host.
 
-## Set up the hardware and public site
+## Alternative deployment with a standalone cloud server and AudD
 
 1. Read [hardware preflight, Pi-hole and recovery](docs/pi.md) first. No component needs to remove Pi-hole or change your router.
 2. Review [hosting, costs, privacy and deployment](docs/deploy.md). Generate server and Pi secrets on a trusted machine. Do not copy the whole local workspace to the internet.
@@ -68,12 +69,12 @@ For a Pi connected to this PC over the home network, follow [the local SSH setup
 
 - **frontend** contains the React, TypeScript and Canvas UI, locally bundled Geist fonts, CSS, barcode scanning and browser tests. Vite builds static files into `frontend/dist`. FastAPI serves those files on the same origin. History and statistics are calculated from plays, with time grouping set by `GROOVE_TZ`.
 - **backend** handles owner cookies, scoped Pi authentication, release lookup, listening sessions, alerts, private maintenance records, playback prediction and daily backups. SQLite uses WAL and Alembic. One application worker owns the playback clock and WebSocket subscribers. Run one instance per library.
-- **agent** owns the audio stream, the rolling eight-second buffer, music gate, FFT, recognition budget, provider adapter and HTTPS check-ins. There is no inbound management port on the Pi.
+- **agent** owns the audio stream, a rolling buffer of 12 seconds for ShazamIO or eight seconds for AudD, music gate, FFT, recognition budget, provider adapter and HTTPS check-ins. There is no inbound management port on the Pi.
 - **ops** includes preflight, systemd, local setup, secret generation, Caddy and Docker Compose. See [API and data definitions](docs/api.md), [operations, troubleshooting and recovery](docs/operations.md) and [demo asset credits](docs/artwork.md).
 
 Timing, end-of-side, stylus wear, interruptions and runout are estimates. No physical needle or speed sensor is assumed. The music gate reduces false triggers but speech can pass it. AudD receives short clips only with recognition enabled. Raw audio is never sent to GROOVE's cloud API, the browser or a database. New private plays stay private when publication resumes. An owner can explicitly change visibility in the history editor. Existing public history remains available.
 
-The public site needs a running cloud host and domain. A real provider token, hardware calibration, TLS and external reachability require commissioning. No public deployment, purchase or Pi modification is implied by running this repository locally.
+The Netlify installation uses ShazamIO with local fingerprinting. An AudD token is needed only for the separate AudD adapter. The local demo runs independently of both installations.
 
 ## Verify
 
