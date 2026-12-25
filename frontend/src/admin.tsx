@@ -145,12 +145,14 @@ function Library({ run, records, refresh }: Panel) {
     });
   const save = () =>
     run(async () => {
+      if (![33, 45].includes(form.rpm) || ![7, 10, 12].includes(form.size))
+        throw Error("Enter the speed and size shown on your pressing.");
       const items = tracks
         .trim()
         .split("\n")
         .map((line) => {
           const [side, title, stamp] = line.split("|").map((v) => v.trim());
-          if (!title || !stamp || !/^\d+(:[0-5]\d){0,2}$/.test(stamp))
+          if (!side || !title || !stamp || !/^\d+(:[0-5]\d){0,2}$/.test(stamp))
             throw Error(
               "Use A | Title | 03:15 on each line. Enter 0 for an unknown time.",
             );

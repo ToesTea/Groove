@@ -54,4 +54,35 @@ test("Owner creates a record and publishes authenticated metadata", async ({
   await expect(page.locator(".times")).toContainText("03:20");
   const records = await request.get(address + "/api/records");
   expect(await records.text()).not.toContain("keep private");
+
+  // A new identity without an offset must not display a made-up position.
+  const missing = await request.post(address + "/api/pi/update", {
+    headers: { authorization: "Bearer " + process.env.DEVICE_TOKEN },
+    data: {
+      ...event,
+      seq: 2,
+      match: { title: "Test two", artist: "Test Artist", position: null },
+    },
+  });
+  expect(missing.ok()).toBeTruthy();
+  await expect(page.getByRole("heading", { name: "Test two" })).toBeVisible();
+  await expect(page.getByText("Position unknown")).toBeVisible();
+  await expect(page.getByRole("progressbar")).not.toHaveAttribute(
+    "aria-valuenow",
+    /.+/,
+  );
+  const corrected = await request.post(address + "/api/pi/update", {
+    headers: { authorization: "Bearer " + process.env.DEVICE_TOKEN },
+    data: {
+      ...event,
+      seq: 3,
+      match: { title: "Test two", artist: "Test Artist", position: 50 },
+    },
+  });
+  expect(corrected.ok()).toBeTruthy();
+  await expect(page.getByText("Position unknown")).toHaveCount(0);
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    /.+/,
+  );
 });

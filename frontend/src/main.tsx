@@ -237,12 +237,13 @@ function Standby({ d }: { d: Live }) {
 }
 function Progress({ d, elapsed }: { d: Live; elapsed: number }) {
   const pos = Math.min(d.duration || Infinity, d.position + elapsed);
+  const known = d.position_known !== false;
   return (
     <div
       className="progress"
       role="progressbar"
       aria-label="Estimated playback"
-      aria-valuenow={Math.floor(pos)}
+      aria-valuenow={known ? Math.floor(pos) : undefined}
       aria-valuemax={d.duration || undefined}
     >
       <div
@@ -276,21 +277,30 @@ function Progress({ d, elapsed }: { d: Live; elapsed: number }) {
         <div className="timeRail">
           <span
             style={{
-              width: d.duration ? (100 * pos) / d.duration + "%" : "0%",
+              width:
+                known && d.duration ? (100 * pos) / d.duration + "%" : "0%",
             }}
           />
         </div>
       </div>
-      <div className="times" title="Estimated playback from recognition offset">
+      <div
+        className="times"
+        title={
+          known
+            ? "Estimated playback from recognition offset"
+            : "The provider did not return a playback offset"
+        }
+      >
         <span>
-          {!d.demo && "≈ "}
-          {clock(pos)}{" "}
+          {known ? `${d.demo ? "" : "≈ "}${clock(pos)}` : "—"}{" "}
           <span className="dim">/ {d.duration ? clock(d.duration) : "—"}</span>
         </span>
         <span>
-          {d.duration
-            ? "−" + clock(Math.ceil(d.duration - pos))
-            : "Length unknown"}
+          {!known
+            ? "Position unknown"
+            : d.duration
+              ? "−" + clock(Math.ceil(d.duration - pos))
+              : "Length unknown"}
         </span>
       </div>
     </div>
@@ -299,11 +309,27 @@ function Progress({ d, elapsed }: { d: Live; elapsed: number }) {
 function Player({ d }: { d: Live }) {
   const elapsed = Math.max(0, (useTime(250) - d.received) / 1000);
   const href = d.record_id ? "#/record/" + d.record_id : undefined;
+  if (d.discogs_expires && Date.now() >= d.discogs_expires * 1000) {
+    d = {
+      ...d,
+      side: "",
+      rpm: 0,
+      index: 0,
+      count: 0,
+      next: "",
+      flip: null,
+      discogs_ids: [],
+      duration: d.discogs_duration ? 0 : d.duration,
+      conflicts: [],
+      vinyl_confidence: "unknown",
+    };
+  }
+  const automatic = d.vinyl_confidence === "estimated";
   const metrics = [
     [Disc3, "Side", d.side || "—"],
     [
       ListMusic,
-      "Track",
+      d.order_source === "digital" ? "Album track" : "Track",
       d.index ? (
         <>
           {pad(d.index)} <span className="dim">/ {pad(d.count)}</span>
@@ -380,11 +406,24 @@ function Player({ d }: { d: Live }) {
               {!!d.year && <span>{d.year}</span>}
               {d.genre && <span>{d.genre}</span>}
             </div>
+            {automatic || d.discogs_ids?.length || d.conflicts?.length ? (
+              <small>
+                {automatic && "Estimated vinyl details "}
+                {!!d.conflicts?.length && "Pressings differ "}
+                {d.discogs_ids?.map((id, i) => (
+                  <a key={id} href={`https://www.discogs.com/release/${id}`}>
+                    {i ? ` [${i + 1}]` : "Data provided by Discogs."}
+                  </a>
+                ))}
+              </small>
+            ) : null}
           </div>
           <Progress d={d} elapsed={elapsed} />
           <div className="next">
             <CornerDownRight />
-            <small>Up next</small>
+            <small>
+              {d.order_source === "digital" ? "Next on album" : "Up next"}
+            </small>
             <span>{d.next || "—"}</span>
           </div>
         </div>

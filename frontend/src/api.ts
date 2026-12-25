@@ -49,6 +49,7 @@ export type Live = {
   revision: number;
   session: number;
   position: number;
+  position_known?: boolean;
   duration: number;
   title: string;
   artist: string;
@@ -62,6 +63,13 @@ export type Live = {
   count: number;
   rpm: number;
   flip: number | null;
+  vinyl_confidence?: "confirmed" | "estimated" | "unknown";
+  track_position?: string;
+  discogs_ids?: string[];
+  discogs_expires?: number;
+  discogs_duration?: boolean;
+  conflicts?: string[];
+  order_source?: "vinyl" | "digital" | "unknown";
   next: string;
   estimated: boolean;
   last?: { album: string; art: string; ago: number; session: number };
