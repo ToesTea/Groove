@@ -42,6 +42,7 @@ class Playback:
         self.config = Config()
         self.device = Device()
         self.last_seen = 0
+        self.wave = []
         self.state = "offline"
         self.current = None
         self.record = None
@@ -197,6 +198,7 @@ class Playback:
         put(db, "sequence", self.sequence)
         self.last_seen = now
         self.device = e.status
+        self.wave = e.wave if self.config.visual and self.config.public else []
         if e.result:
             self.last_result = e.result
             log = get(db, "log", {"entries": []})["entries"]
@@ -236,7 +238,9 @@ class Playback:
         elif e.state in ("unknown", "unavailable"):
             if e.result:
                 self.misses += 1
-            if not self.current or self.misses >= 2:
+            if not self.current or (
+                self.misses >= 2 and not (self.record and self.current.track["duration"])
+            ):
                 self.close(db, now)
                 self.state = e.state
         elif not self.current and (not self.side_end or now - self.side_end > 60):
@@ -255,13 +259,9 @@ class Playback:
             return
         dur = p.track["duration"]
         if not dur:
-            if now - self.stamp > 900:
+            if now - self.stamp > (60 if p.confidence == "predicted" else 360):
                 self.close(db, now)
                 self.state = "unknown"
-            return
-        if p.confidence == "predicted" and now - self.stamp > 60:
-            self.close(db, now)
-            self.state = "unknown"
             return
         if self.position(now) < dur:
             return
@@ -342,6 +342,7 @@ class Playback:
             )
             data.update(
                 **p.track,
+                wave=self.wave if data["visual"] else [],
                 record_id=p.record_id,
                 estimated=p.confidence == "predicted",
                 session=now - self.since,

@@ -149,3 +149,34 @@ def test_short_dropout_continuity(admin):
     update(admin, 4, state="idle", title=None)
     update(admin, 5, pos=3)
     assert len(admin.get("/api/history").json()) == 2
+
+
+def test_lp_timing_and_levels(admin):
+    import json
+    from pathlib import Path
+
+    record = json.loads(Path("ops/koi-no-yokan.json").read_text())
+    assert admin.post("/api/admin/records", json=record).is_success
+    config(admin, visual=True)
+    wave = [1, 8, 24, 5]
+    response = admin.post(
+        "/api/pi/update",
+        headers={"Authorization": "Bearer " + TOKEN},
+        json=dict(
+            state="playing",
+            boot="a" * 32,
+            seq=1,
+            status={},
+            wave=wave,
+            result="match",
+            match=dict(title="Romantic Dreams", artist="Deftones", position=60),
+        ),
+    )
+    assert response.is_success
+    live = admin.get("/api/live").json()
+    assert live["wave"] == wave
+    assert (live["side"], live["index"], live["count"], live["rpm"]) == ("A", 2, 6, 33)
+    assert live["duration"] == 278
+    assert abs(live["flip"] - (218 + 248 + 211 + 299 + 271)) < 2
+    config(admin, public=False)
+    assert "wave" not in admin.get("/api/live").json()

@@ -245,7 +245,10 @@ function Progress({ d, elapsed }: { d: Live; elapsed: number }) {
       aria-valuenow={Math.floor(pos)}
       aria-valuemax={d.duration || undefined}
     >
-      <div className="wave">
+      <div
+        className="wave"
+        title={d.demo ? "Demo" : "Recent microphone levels · last 9 seconds"}
+      >
         <svg preserveAspectRatio="none" viewBox="0 0 600 60">
           {Array.from({ length: 150 }, (_, i) => {
             const h = d.demo
@@ -258,23 +261,25 @@ function Progress({ d, elapsed }: { d: Live; elapsed: number }) {
                   0.8,
                 ) *
                   (7 + 20 * Math.abs(Math.sin(i * 63.68)))
-              : i % 10 === 0
-                ? 17
-                : i % 5 === 0
-                  ? 11
-                  : 6;
+              : ((d.wave?.[i - 150 + d.wave.length] ?? 0) * 29) / 31;
             return (
               <path
                 key={i}
                 d={"M" + (2 + i * 4) + " " + (30 - h) + "v" + 2 * h}
                 stroke="white"
                 strokeWidth="2"
-                opacity={i / 150 < pos / d.duration ? 1 : 0.32}
+                opacity={!d.demo || i / 150 < pos / d.duration ? 1 : 0.32}
               />
             );
           })}
         </svg>
-        {!!d.duration && <i style={{ left: (100 * pos) / d.duration + "%" }} />}
+        <div className="timeRail">
+          <span
+            style={{
+              width: d.duration ? (100 * pos) / d.duration + "%" : "0%",
+            }}
+          />
+        </div>
       </div>
       <div className="times" title="Estimated playback from recognition offset">
         <span>
@@ -283,7 +288,9 @@ function Progress({ d, elapsed }: { d: Live; elapsed: number }) {
           <span className="dim">/ {d.duration ? clock(d.duration) : "—"}</span>
         </span>
         <span>
-          {d.duration ? "−" + clock(Math.ceil(d.duration - pos)) : "Estimated"}
+          {d.duration
+            ? "−" + clock(Math.ceil(d.duration - pos))
+            : "Length unknown"}
         </span>
       </div>
     </div>
@@ -318,7 +325,9 @@ function Player({ d }: { d: Live }) {
     ],
     [
       RefreshCw,
-      "Flip in",
+      d.side && d.flip != null && !d.next && d.side === "B"
+        ? "Side ends"
+        : "Flip in",
       d.flip != null ? "~" + clock(d.flip - elapsed) : "—",
     ],
     [Timer, "Session", clock(d.session + elapsed, true)],

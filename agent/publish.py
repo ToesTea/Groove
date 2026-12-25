@@ -131,7 +131,7 @@ class Publisher:
             raise ValueError("Demo publishing disabled")
         live["visual"] = False
         stamp = live["state"], live["revision"]
-        interval = 40 if live["state"] == "playing" else 120
+        interval = (6 if live.get("wave") else 40) if live["state"] == "playing" else 120
         if self.last != stamp or time.monotonic() - self.sent >= interval:
             self.enrich(live)
             self.post("live", live)

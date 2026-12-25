@@ -7,6 +7,7 @@ import os
 import queue
 import time
 import uuid
+from collections import deque
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -88,8 +89,10 @@ class Agent:
         self.backoff = 30
         self.last_attempt = -100
         self.cooldown = 0
+        self.wave = deque(maxlen=150)
 
     def stop(self):
+        self.wave.clear()
         if self.upload:
             self.upload.cancel()
         self.upload = None
@@ -151,6 +154,7 @@ class Agent:
             self.devices = {}
         event = dict(
             boot=self.boot,
+            wave=list(self.wave) if self.cfg.get("visual") else [],
             seq=self.seq,
             state=self.state,
             result=self.result,
@@ -168,6 +172,8 @@ class Agent:
         self.touch = time.monotonic()
         if not cfg["mic"] or any(cfg[k] != self.cfg.get(k) for k in ["device", "recognize"]):
             self.stop()
+        if not cfg["visual"]:
+            self.wave.clear()
         self.cfg = cfg
         self.result = ""
         self.match = None
@@ -186,7 +192,7 @@ class Agent:
         now = time.monotonic()
         if now - self.touch > 15 and self.stream:
             self.stop()
-        if now - self.sent >= 5:
+        if now - self.sent >= (1 if self.cfg.get("visual") else 5):
             await self.heartbeat(cloud)
         if not self.stream:
             return
@@ -202,6 +208,8 @@ class Agent:
         cfg = self.cfg
         dsp = self.detector
         dsp.push(x, cfg["threshold"], cfg["side_end"], cfg["rpm"])
+        if cfg["visual"]:
+            self.wave.extend(dsp.levels)
         prev = self.state
         if not cfg["recognize"] or dsp.interrupted or dsp.runout:
             self.state = "runout" if dsp.runout else "idle"

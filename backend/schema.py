@@ -35,7 +35,7 @@ class RecordInput(Model):
     rpm: Literal[33, 45] = 33
     art: str = Field(
         "",
-        pattern=r"^(|/api/art/[a-f0-9]{32}|/solar.png|/sleeve[1-7].svg|https://coverartarchive.org/release/[a-f0-9-]{36}/front-500)$",
+        pattern=r"^(|/api/art/[a-f0-9]{32}|https://[a-z0-9-]+\.mzstatic\.com/image/[A-Za-z0-9_./%~-]{1,420}|/solar.png|/sleeve[1-7].svg|https://coverartarchive.org/release/[a-f0-9-]{36}/front-500)$",
     )
     mbid: str = Field("", pattern="^([a-f0-9-]{36})?$")
     tracks: list[Track] = Field(min_length=1, max_length=200)
@@ -102,6 +102,7 @@ class Device(Model):
 
 
 class Event(Model):
+    wave: list[Annotated[int, Field(ge=0, le=31)]] = Field(default_factory=list, max_length=150)
     state: Literal[
         "idle", "recognizing", "unknown", "unavailable", "muted", "playing", "runout", "no_input"
     ]

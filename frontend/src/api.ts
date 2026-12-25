@@ -39,6 +39,7 @@ export type Play = {
 };
 export type Frame = { bands: number[]; level: number };
 export type Live = {
+  wave?: number[];
   state: string;
   demo: boolean;
   mono: boolean;
@@ -191,7 +192,7 @@ export function useLive() {
           if (!closed) offline(true);
         } finally {
           pending = false;
-          if (!closed) timer = window.setTimeout(poll, 8000);
+          if (!closed) timer = window.setTimeout(poll, 6000);
         }
       };
       void poll();

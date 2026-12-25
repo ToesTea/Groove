@@ -47,6 +47,11 @@ class Detector:
         x = x - x.mean()
         rms = np.sqrt(np.mean(x * x))
         db = 20 * np.log10(1e-8 + rms)
+        # Four 62.5 ms RMS envelopes per block, five bits per level.
+        parts = x[: (len(x) // 4) * 4].reshape(4, -1)
+        self.levels = (
+            np.rint(31 * np.sqrt(np.sqrt((parts**2).mean(axis=1)))).clip(0, 31).astype(int).tolist()
+        )
         y = x[:4096]
         spectrum = np.abs(np.fft.rfft(y * self.window)) / 1024
         edges = self.edges

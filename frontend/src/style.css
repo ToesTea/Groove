@@ -386,6 +386,16 @@ output {
   height: clamp(40px, 6.7svh, 85px);
   width: 100%;
 }
+.timeRail {
+  height: 2px;
+  background: #373737;
+}
+.timeRail span {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transition: width 250ms linear;
+}
 .wave i {
   background: white;
   position: absolute;

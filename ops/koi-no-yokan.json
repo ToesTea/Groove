@@ -1,0 +1,66 @@
+{
+  "artist": "Deftones",
+  "album": "Koi No Yokan",
+  "year": 2012,
+  "genre": "Hard Rock",
+  "label": "Reprise",
+  "size": 12,
+  "rpm": 33,
+  "tracks": [
+    {
+      "side": "A",
+      "title": "Swerve City",
+      "duration": 164
+    },
+    {
+      "side": "A",
+      "title": "Romantic Dreams",
+      "duration": 278
+    },
+    {
+      "side": "A",
+      "title": "Leathers",
+      "duration": 248
+    },
+    {
+      "side": "A",
+      "title": "Poltergeist",
+      "duration": 211
+    },
+    {
+      "side": "A",
+      "title": "Entombed",
+      "duration": 299
+    },
+    {
+      "side": "A",
+      "title": "Graphic Nature",
+      "duration": 271
+    },
+    {
+      "side": "B",
+      "title": "Tempest",
+      "duration": 379
+    },
+    {
+      "side": "B",
+      "title": "Gauze",
+      "duration": 281
+    },
+    {
+      "side": "B",
+      "title": "Rosemary",
+      "duration": 413
+    },
+    {
+      "side": "B",
+      "title": "Goon Squad",
+      "duration": 339
+    },
+    {
+      "side": "B",
+      "title": "What Happened to You?",
+      "duration": 233
+    }
+  ]
+}
