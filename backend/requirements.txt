@@ -1,0 +1,9 @@
+fastapi>=0.120,<1
+uvicorn[standard]>=0.36,<1
+sqlalchemy>=2.0.44,<2.1
+alembic>=1.17,<2
+httpx>=0.28,<1
+pillow>=12,<14
+python-multipart>=0.0.22,<1
+argon2-cffi>=25,<26
+tzdata>=2025.2

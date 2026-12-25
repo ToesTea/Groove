@@ -1,0 +1,26 @@
+{
+  "name": "groove",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "@fontsource-variable/geist": "^5.2.5",
+    "@fontsource-variable/geist-mono": "^5.2.5",
+    "lucide-react": "^0.562.0",
+    "@zxing/browser": "^0.1.5"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "vite": "^7.3.0",
+    "typescript": "^5.9.3",
+    "@playwright/test": "^1.57.0",
+    "prettier": "^3.7.4"
+  }
+}

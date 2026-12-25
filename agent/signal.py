@@ -1,0 +1,97 @@
+"""In-memory mono DSP. The network-facing meters contain only 24 quantized bands."""
+
+from collections import deque
+
+import numpy as np
+
+
+def periodic(envelope, rpm):
+    # Compare many revolutions, allowing for speed error. Reject constant hum.
+    x = np.array(envelope, dtype=float)
+    x -= x.mean()
+    lag = round(3000 / (45 if rpm == 45 else 100 / 3))
+    if len(x) < lag * 4 or x.std() < 0.00015:
+        return False
+    for step in range(lag - 2, lag + 3):
+        scores = []
+        for k in (step, 2 * step, 3 * step):
+            a, b = x[:-k], x[k:]
+            scores.append(float(a @ b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
+        if min(scores) > 0.67:
+            return True
+    return False
+
+
+class Detector:
+    def __init__(self, rate):
+        self.rate = rate
+        self.window = np.hanning(4096)
+        self.edges = np.unique(
+            np.geomspace(3, min(1800, round(15000 * 4096 / rate)), 25).astype(int)
+        )
+        self.audio = deque(maxlen=32)
+        self.envelope = deque(maxlen=400)
+        self.votes = deque(maxlen=32)
+        self.quiet = 0
+        self.frame = {"bands": [0] * 24, "level": 0}
+        self.music = False
+        self.active = False
+        self.interrupted = False
+        self.runout = False
+        self.block = 0
+        self.last_music = 0
+
+    def push(self, block, threshold, side_end=False, rpm=33):
+        x = block.astype(np.float32, copy=False)
+        x = x - x.mean()
+        rms = np.sqrt(np.mean(x * x))
+        db = 20 * np.log10(1e-8 + rms)
+        y = x[:4096]
+        spectrum = np.abs(np.fft.rfft(y * self.window)) / 1024
+        edges = self.edges
+        bands = np.maximum.reduceat(spectrum, edges)[:-1]
+        bands = np.interp(np.linspace(0, 1, 24), np.linspace(0, 1, len(bands)), bands)
+        quantized = np.round(np.clip((20 * np.log10(bands + 1e-8) + 72) / 60, 0, 1) * 15) / 15
+        self.frame = {
+            "bands": quantized.tolist(),
+            "level": round(float(np.clip((db + 70) / 60, 0, 1)) * 31) / 31,
+        }
+        loud = db >= threshold
+        # Sustained energy with bass, treble and tonal structure. Conservative speech gate.
+        power = spectrum**2
+        total = power.sum() + 1e-12
+        bass = power[4 : round(200 * 4096 / self.rate)].sum() / total
+        treble = power[round(3500 * 4096 / self.rate) :].sum() / total
+        center = spectrum[4:500] + 1e-10
+        flatness = np.exp(np.log(center).mean()) / center.mean()
+        self.votes.append(bool(loud and bass > 0.018 and treble > 0.003 and flatness < 0.78))
+        self.audio.append(x)
+        n = self.rate // 50
+        chunks = x[: 12 * n].reshape(12, n)
+        # Carry the last 10 ms into the next block to preserve the 50 Hz cadence.
+        if self.block % 2 == 0:
+            self.tail = x[12 * n :]
+        else:
+            pair = np.concatenate([self.tail, x])
+            chunks = pair[: 13 * n].reshape(13, n)
+        self.envelope.extend(np.sqrt((chunks**2).mean(axis=1)))
+        self.block += 1
+        self.quiet = 0 if loud else self.quiet + 1
+        self.interrupted = self.quiet >= 8
+        self.music = len(self.votes) == 32 and sum(self.votes) >= 23 and self.quiet == 0
+        if self.music:
+            self.active = True
+            self.last_music = self.block
+        if self.active and self.block - self.last_music > 64:
+            self.interrupted = True
+        if self.interrupted:
+            self.active = False
+            self.audio.clear()
+            self.votes.clear()
+        if self.block % 4 == 0:
+            self.runout = bool(side_end and periodic(self.envelope, rpm))
+
+    def sample(self):
+        if not self.music or len(self.audio) < 32:
+            raise ValueError("Music gate closed")
+        return np.concatenate(self.audio)

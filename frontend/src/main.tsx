@@ -1,0 +1,504 @@
+import {
+  Component,
+  lazy,
+  Suspense,
+  useState,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from "react";
+import { createRoot } from "react-dom/client";
+import {
+  AudioLines,
+  Maximize,
+  Minimize,
+  Bell,
+  BellOff,
+  Disc3,
+  ListMusic,
+  Gauge,
+  RefreshCw,
+  Timer,
+  CornerDownRight,
+  ArrowUpRight,
+  X,
+} from "lucide-react";
+import { clock, pad, speed, useLive, useTime, signal, type Live } from "./api";
+import { Collection, Details, History, Statistics, Cover } from "./library";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
+import "./style.css";
+const Admin = lazy(() => import("./admin"));
+const states: Record<string, string> = {
+  offline: "Pi offline",
+  idle: "No music detected",
+  muted: "Microphone off",
+  recognizing: "Recognizing music",
+  flip: "Time to flip",
+  finished: "Record finished",
+  unknown: "Unknown track",
+  unavailable: "Recognition unavailable",
+  private: "Private session",
+};
+const links = ["Now Playing", "Collection", "History", "Statistics"];
+const paths = ["", "collection", "history", "statistics"];
+const path = () => location.hash.replace(/^#\/?/, "");
+class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
+  state: { error?: Error } = {};
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    return this.state.error ? (
+      <section>
+        <h2>{this.state.error.message}</h2>
+        <button
+          className="btn"
+          onClick={() => this.setState({ error: undefined })}
+        >
+          Try again
+        </button>
+      </section>
+    ) : (
+      this.props.children
+    );
+  }
+}
+function App() {
+  const { live, lost } = useLive();
+  const [page, set] = useState(path),
+    [full, fs] = useState(false),
+    [alerts, toggle] = useState(false),
+    [message, notify] = useState("");
+  const group = page.startsWith("record/") ? "collection" : page;
+  useEffect(() => {
+    const go = () => {
+        set(path());
+        window.scrollTo(0, 0);
+      },
+      change = () => fs(!!document.fullscreenElement);
+    window.addEventListener("hashchange", go);
+    document.addEventListener("fullscreenchange", change);
+    return () => {
+      window.removeEventListener("hashchange", go);
+      document.removeEventListener("fullscreenchange", change);
+    };
+  }, []);
+  useEffect(() => {
+    document.title = "GROOVE — " + (links[paths.indexOf(group)] || group);
+  }, [group]);
+  useEffect(() => {
+    if (message) {
+      const t = setTimeout(() => notify(""), 6000);
+      return () => clearTimeout(t);
+    }
+  }, [message]);
+  const previous = useRef<Live | undefined>(undefined);
+  useEffect(() => {
+    const p = previous.current;
+    previous.current = live;
+    if (!live || !alerts || !p) return;
+    let key = "",
+      msg = "";
+    if (live.runout && !p.runout) {
+      key = "runout";
+      msg = "Possible runout groove";
+    } else if (
+      ["flip", "finished"].includes(live.state) &&
+      live.state !== p.state
+    ) {
+      key = "end";
+      msg = states[live.state];
+    } else if (live.flip != null && p.flip != null) {
+      for (const m of [5, 1])
+        if (p.flip > m * 60 && live.flip <= m * 60) {
+          key = String(m);
+          msg = "Side ends in about " + m + (m === 1 ? " minute" : " minutes");
+        }
+    }
+    if (msg && live.alerts.includes(key)) {
+      notify(msg);
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification("GROOVE", { body: msg });
+        } catch {
+          /* in-page message remains */
+        }
+      }
+    }
+  }, [live, alerts]);
+  const screen = () => {
+    (document.fullscreenElement
+      ? document.exitFullscreen()
+      : document.documentElement.requestFullscreen?.()
+    )?.catch(() => notify("Fullscreen unavailable"));
+  };
+  const rev = live?.revision || 0;
+  return (
+    <div className={"shell " + (live?.mono ? "monoart" : "")}>
+      <header>
+        <a className="brand" href="#/">
+          <img src="/mark.svg" alt="" />
+          GROOVE
+        </a>
+        <nav>
+          {links.map((name, i) => (
+            <a
+              key={i}
+              href={"#/" + paths[i]}
+              aria-current={group === paths[i] ? "page" : undefined}
+            >
+              {name}
+            </a>
+          ))}
+        </nav>
+        <div className="tools">
+          {live?.demo && <span className="demo">Demo</span>}
+          {live?.alerts.length ? (
+            <button
+              aria-label={alerts ? "Disable alerts" : "Enable alerts"}
+              title={alerts ? "Disable alerts" : "Enable side alerts"}
+              onClick={() => {
+                toggle(!alerts);
+                notify(
+                  alerts
+                    ? "Alerts disabled"
+                    : "Side alerts enabled while this page is open",
+                );
+                if (
+                  !alerts &&
+                  "Notification" in window &&
+                  Notification.permission === "default"
+                )
+                  void Notification.requestPermission();
+              }}
+            >
+              {alerts ? <Bell /> : <BellOff />}
+            </button>
+          ) : null}
+          <button aria-label="Toggle fullscreen" onClick={screen}>
+            {full ? <Minimize /> : <Maximize />}
+          </button>
+        </div>
+      </header>
+      {message && <output>{message}</output>}
+      <Boundary key={page}>
+        <Suspense fallback={<p>Loading…</p>}>
+          {page === "admin" ? (
+            <Admin />
+          ) : page === "collection" ? (
+            <Collection rev={rev} />
+          ) : page.startsWith("record/") ? (
+            <Details id={Number(page.split("/")[1])} rev={rev} />
+          ) : page === "history" ? (
+            <History rev={rev} />
+          ) : page === "statistics" ? (
+            <Statistics rev={rev} />
+          ) : lost ? (
+            <section>
+              <h1>Reconnecting…</h1>
+            </section>
+          ) : !live ? (
+            <p>Connecting…</p>
+          ) : page === "visualizer" && live.visual ? (
+            <Visualizer d={live} />
+          ) : live.state === "playing" ? (
+            <Player d={live} />
+          ) : (
+            <Standby d={live} />
+          )}
+        </Suspense>
+      </Boundary>
+    </div>
+  );
+}
+function Standby({ d }: { d: Live }) {
+  const elapsed = (useTime() - d.received) / 1000;
+  return (
+    <main className="standby">
+      <img src={d.last?.art || "/vinyl.png"} className="art" alt="" />
+      <div>
+        <small>{new Date().toLocaleTimeString()} · Local time</small>
+        <h1>{states[d.state] || "Standby"}</h1>
+        {d.runout && <p>Possible runout groove</p>}
+        {d.last && (
+          <>
+            <small>Last played</small>
+            <h2>{d.last.album}</h2>
+            <p>
+              {clock(d.last.session, true)} session ·{" "}
+              {clock(d.last.ago + elapsed, true)} ago
+            </p>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+function Progress({ d, elapsed }: { d: Live; elapsed: number }) {
+  const pos = Math.min(d.duration || Infinity, d.position + elapsed);
+  return (
+    <div
+      className="progress"
+      role="progressbar"
+      aria-label="Estimated playback"
+      aria-valuenow={Math.floor(pos)}
+      aria-valuemax={d.duration || undefined}
+    >
+      <div className="wave">
+        <svg preserveAspectRatio="none" viewBox="0 0 600 60">
+          {Array.from({ length: 150 }, (_, i) => {
+            const h = d.demo
+              ? 4 +
+                Math.pow(
+                  Math.abs(
+                    Math.sin(i * 0.154) * 0.52 +
+                      Math.sin(0.039 * i + 0.75) * 0.45,
+                  ),
+                  0.8,
+                ) *
+                  (7 + 20 * Math.abs(Math.sin(i * 63.68)))
+              : i % 10 === 0
+                ? 17
+                : i % 5 === 0
+                  ? 11
+                  : 6;
+            return (
+              <path
+                key={i}
+                d={"M" + (2 + i * 4) + " " + (30 - h) + "v" + 2 * h}
+                stroke="white"
+                strokeWidth="2"
+                opacity={i / 150 < pos / d.duration ? 1 : 0.32}
+              />
+            );
+          })}
+        </svg>
+        {!!d.duration && <i style={{ left: (100 * pos) / d.duration + "%" }} />}
+      </div>
+      <div className="times" title="Estimated playback from recognition offset">
+        <span>
+          {!d.demo && "≈ "}
+          {clock(pos)}{" "}
+          <span className="dim">/ {d.duration ? clock(d.duration) : "—"}</span>
+        </span>
+        <span>
+          {d.duration ? "−" + clock(Math.ceil(d.duration - pos)) : "Estimated"}
+        </span>
+      </div>
+    </div>
+  );
+}
+function Player({ d }: { d: Live }) {
+  const elapsed = Math.max(0, (useTime(250) - d.received) / 1000);
+  const href = d.record_id ? "#/record/" + d.record_id : undefined;
+  const metrics = [
+    [Disc3, "Side", d.side || "—"],
+    [
+      ListMusic,
+      "Track",
+      d.index ? (
+        <>
+          {pad(d.index)} <span className="dim">/ {pad(d.count)}</span>
+        </>
+      ) : (
+        "—"
+      ),
+    ],
+    [
+      Gauge,
+      "Speed",
+      d.rpm ? (
+        <>
+          {speed(d.rpm)} <em>RPM</em>
+        </>
+      ) : (
+        "—"
+      ),
+    ],
+    [
+      RefreshCw,
+      "Flip in",
+      d.flip != null ? "~" + clock(d.flip - elapsed) : "—",
+    ],
+    [Timer, "Session", clock(d.session + elapsed, true)],
+  ] as const;
+  return (
+    <main className="playing">
+      <div className="stage">
+        <a className="sleeve" href={href} aria-label={"Album · " + d.album}>
+          <img src="/vinyl.png" className="disc" alt="" />
+          <Cover key={d.art} a={d} />
+        </a>
+        <div className="info" key={d.title + d.artist}>
+          <div className="status">
+            <small>
+              <span className="eq">
+                {[0, 1, 2, 3, 4].map((n) => (
+                  <i key={n} />
+                ))}
+              </span>
+              {d.estimated ? "Estimated track" : "Now playing"}
+            </small>
+            {d.visual && (
+              <a
+                href="#/visualizer"
+                aria-label="Open visualizer"
+                title="Visualizer"
+              >
+                <AudioLines />
+              </a>
+            )}
+          </div>
+          <div>
+            <h1
+              className={
+                d.title.length > 22
+                  ? "long"
+                  : d.title.length > 12
+                    ? "medium"
+                    : ""
+              }
+            >
+              {d.title}
+            </h1>
+            <h2>{d.artist}</h2>
+            <div className="metadata">
+              <a href={href}>
+                {d.album || "Unknown album"}
+                {href && <ArrowUpRight />}
+              </a>
+              {!!d.year && <span>{d.year}</span>}
+              {d.genre && <span>{d.genre}</span>}
+            </div>
+          </div>
+          <Progress d={d} elapsed={elapsed} />
+          <div className="next">
+            <CornerDownRight />
+            <small>Up next</small>
+            <span>{d.next || "—"}</span>
+          </div>
+        </div>
+      </div>
+      <footer>
+        {metrics.map(([Icon, label, value]) => (
+          <div key={label}>
+            <Icon />
+            <div>
+              <small>{label}</small>
+              <strong>{value}</strong>
+            </div>
+          </div>
+        ))}
+      </footer>
+    </main>
+  );
+}
+function Visualizer({ d }: { d: Live }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [mode, set] = useState("Spectrum"),
+    [gain, g] = useState(1),
+    [smooth, s] = useState(0.8);
+  useEffect(() => {
+    const c = canvas.current!,
+      ctx = c.getContext("2d")!;
+    let frame = 0,
+      values: number[] = [],
+      peaks: number[] = [],
+      history: number[] = [];
+    function draw() {
+      const density = Math.min(2, devicePixelRatio);
+      const w = Math.round(c.clientWidth * density),
+        h = Math.round(c.clientHeight * density);
+      if (c.width !== w || c.height !== h) {
+        c.width = w;
+        c.height = h;
+      } else ctx.clearRect(0, 0, w, h);
+      const data = signal.current;
+      const input = mode === "VU" ? [data.level] : data.bands;
+      ctx.fillStyle = ctx.strokeStyle = "white";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (mode === "Envelope") {
+        history.push(
+          smooth * (history.at(-1) || 0) +
+            (1 - smooth) * Math.min(1, data.level * gain),
+        );
+        if (history.length > 300) history.shift();
+        history.forEach((v, i) => {
+          ctx.fillRect(
+            (i * w) / 300,
+            (h * (1 - v)) / 2,
+            (w / 300) * 0.75,
+            v * h,
+          );
+        });
+      } else
+        input.forEach((n, i) => {
+          const v = (values[i] =
+            smooth * (values[i] || 0) +
+            (1 - smooth) * Math.min(0.98, n * gain));
+          peaks[i] = Math.max(v, (peaks[i] || 0) - 0.004);
+          const width = w / input.length;
+          if (mode === "VU") {
+            for (let j = 0; j < v * 90; j++)
+              ctx.fillRect((j * w) / 90, h * 0.3, w / 120, h * 0.4);
+            ctx.fillRect(peaks[i] * w, h * 0.25, 2, h * 0.5);
+          } else {
+            ctx.fillRect(i * width, h * (1 - v), width * 0.77, h * v);
+            ctx.fillRect(i * width, h * (1 - peaks[i]), width * 0.77, 3);
+          }
+        });
+      frame = requestAnimationFrame(draw);
+    }
+    draw();
+    return () => cancelAnimationFrame(frame);
+  }, [mode, gain, smooth]);
+  return (
+    <div className="visual">
+      <div className="row">
+        <small>
+          {d.title || states[d.state]} · {mode}
+        </small>
+        <a href="#/" aria-label="Exit visualizer">
+          <X />
+        </a>
+      </div>
+      <canvas ref={canvas} />
+      <div className="row">
+        <select
+          aria-label="Layout"
+          value={mode}
+          onChange={(e) => set(e.target.value)}
+        >
+          {["Spectrum", "Envelope", "VU"].map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+        <label>
+          Smoothing
+          <input
+            type="range"
+            min="0"
+            max=".98"
+            value={smooth}
+            step=".01"
+            onChange={(e) => s(+e.target.value)}
+          />
+        </label>
+        <label>
+          Sensitivity
+          <input
+            type="range"
+            min=".25"
+            max="4"
+            step=".05"
+            value={gain}
+            onChange={(e) => g(+e.target.value)}
+          />
+        </label>
+      </div>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

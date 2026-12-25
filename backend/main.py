@@ -1,0 +1,369 @@
+import asyncio
+import io
+import json
+import logging
+import os
+import tempfile
+import time
+import uuid
+from contextlib import asynccontextmanager
+from datetime import date, datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy import func, select
+from starlette.background import BackgroundTask
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from . import demo, library, providers, security
+from .db import DATA, DEMO, ROOT, Play, Record, Session, backup, get, migrate, put
+from .db import Image as Art
+from .playback import Playback
+from .schema import Config, Correction, Event, Frame, Maintenance, RecordInput
+
+player = Playback()
+listeners = set()
+log = logging.getLogger("groove")
+
+
+def broadcast(data):
+    for q in list(listeners):
+        if q.full():
+            if "bands" in data:
+                continue
+            while not q.empty():
+                q.get_nowait()
+        q.put_nowait(data)
+
+
+def publish():
+    with Session() as db:
+        broadcast(player.snapshot(db, time.time()))
+
+
+def rotate():
+    dest = DATA / "backups"
+    backup(dest / datetime.now().strftime("%Y%m%d.sqlite3"))
+    for old in sorted(dest.glob("????????.sqlite3"))[:-14]:
+        old.unlink()
+
+
+async def housekeeping():
+    last = None
+    while True:
+        try:
+            if not DEMO and last != date.today():
+                await asyncio.to_thread(rotate)
+                last = date.today()
+            if not DEMO and player.config.scrobble and providers.lastfm_ready():
+                await providers.scrobble()
+        except Exception as exc:
+            log.error(json.dumps({"event": "maintenance_failed", "type": type(exc).__name__}))
+        await asyncio.sleep(60)
+
+
+async def ticker():
+    n = 0
+    while True:
+        await asyncio.sleep(0.2 if DEMO else 1)
+        n += 1
+        now = time.time()
+        if DEMO and player.state == "playing" and listeners:
+            broadcast(demo.frame(now))
+        if DEMO and n % 5:
+            continue
+        old = (player.state, player.revision)
+        try:
+            with Session.begin() as db:
+                if DEMO:
+                    demo.advance(db, player, now)
+                else:
+                    player.tick(db, now)
+            if old != (player.state, player.revision) or n % (25 if DEMO else 8) == 0:
+                publish()
+        except Exception as exc:
+            log.error(json.dumps({"event": "tick_failed", "type": type(exc).__name__}))
+
+
+@asynccontextmanager
+async def lifespan(app):
+    security.check()
+    migrate()
+    with Session.begin() as db:
+        player.load(db)
+        if DEMO:
+            demo.seed(db, player, time.time())
+    tasks = [asyncio.create_task(f()) for f in (ticker, housekeeping)]
+    yield
+    for t in tasks:
+        t.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
+app = FastAPI(title="GROOVE", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app.middleware("http")(security.guard)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=[urlsplit(security.ORIGIN).hostname])
+app.post("/api/admin/login")(security.login)
+app.post("/api/admin/logout")(security.logout)
+
+
+@app.get("/api/live")
+async def live():
+    with Session() as db:
+        return player.snapshot(db, time.time())
+
+
+@app.websocket("/api/ws")
+async def websocket(ws: WebSocket):
+    if (
+        ws.headers.get("origin") != security.ORIGIN
+        or len(listeners) >= 500
+        or security.limited((ws.client.host, "ws"), 45)
+    ):
+        return await ws.close(code=1008)
+    await ws.accept()
+    q = asyncio.Queue(6)
+    listeners.add(q)
+    try:
+        await ws.send_json(await live())
+        while True:
+            await asyncio.wait_for(ws.send_json(await q.get()), 5)
+    except (TimeoutError, WebSocketDisconnect, OSError):
+        pass
+    finally:
+        listeners.discard(q)
+
+
+@app.post("/api/pi/update")
+async def receive(e: Event):
+    now = time.time()
+    with Session.begin() as db:
+        changed = player.process(db, e, now)
+    if changed:
+        publish()
+    return player.advice(now)
+
+
+@app.post("/api/pi/frame")
+async def telemetry(f: Frame):
+    if player.advice(time.time())["visual"]:
+        broadcast(f.model_dump())
+    return {"ok": True}
+
+
+@app.get("/api/records")
+def records():
+    with Session() as db:
+        return library.records(db)
+
+
+@app.get("/api/records/{id}")
+def record(id: int):
+    with Session() as db:
+        for a in library.records(db):
+            if a["id"] == id:
+                return a
+    raise HTTPException(404, "Record not found")
+
+
+@app.get("/api/history")
+def history(limit: int = Query(100, ge=1, le=5000), offset: int = Query(0, ge=0)):
+    with Session() as db:
+        return [
+            library.row(p)
+            for p in db.scalars(
+                library.public().order_by(Play.started.desc()).offset(offset).limit(limit)
+            )
+        ]
+
+
+@app.get("/api/stats")
+def stats(period: str = "All time", start: date | None = None, end: date | None = None):
+    if (
+        (start and start.year < 1900)
+        or (end and not 1900 <= end.year <= 2200)
+        or (start and end and start > end)
+    ):
+        raise HTTPException(422, "Invalid dates")
+    with Session() as db:
+        return library.stats(db, period, start, end)
+
+
+@app.get("/api/art/{key}")
+def art(key: str):
+    with Session() as db:
+        x = db.get(Art, key)
+        if not x:
+            raise HTTPException(404)
+        return Response(
+            x.content, media_type="image/jpeg", headers={"Cache-Control": "public,max-age=86400"}
+        )
+
+
+@app.post("/api/admin/art")
+def upload(file: UploadFile):
+    try:
+        im = Image.open(file.file, formats=["JPEG", "PNG", "WEBP"])
+        if im.width * im.height > 20000000:
+            raise ValueError()
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        im.thumbnail((1800, 1800))
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=92)
+    except (OSError, ValueError, Image.DecompressionBombError, UnidentifiedImageError):
+        raise HTTPException(422, "Choose a JPEG, PNG or WebP under 20 MP and 6 MB")
+    key = uuid.uuid4().hex
+    with Session.begin() as db:
+        db.add(Art(id=key, content=out.getvalue()))
+    return {"art": "/api/art/" + key}
+
+
+@app.get("/api/admin/status")
+async def status():
+    with Session() as db:
+        return dict(
+            config=player.config.model_dump(),
+            device=player.device.model_dump(),
+            state=player.state,
+            last_seen=player.last_seen,
+            log=get(db, "log", {}).get("entries", []),
+            lastfm=providers.lastfm_ready(),
+            musicbrainz=bool(os.getenv("MUSICBRAINZ_CONTACT")),
+        )
+
+
+@app.put("/api/admin/config")
+async def configure(body: Config):
+    with Session.begin() as db:
+        player.change(db, body, time.time())
+    publish()
+    return body
+
+
+@app.get("/api/admin/records")
+def all_records():
+    with Session() as db:
+        return library.records(db, True)
+
+
+@app.post("/api/admin/records")
+@app.put("/api/admin/records/{id}")
+async def save(body: RecordInput, id: int | None = None):
+    public, private = body.split()
+    with Session.begin() as db:
+        r = db.get(Record, id) if id else Record()
+        if not r:
+            raise HTTPException(404, "Unknown record")
+        r.public, r.private = public, private
+        db.add(r)
+        db.flush()
+        key = r.id
+    player.revision += 1
+    publish()
+    return {"id": key}
+
+
+@app.get("/api/admin/search")
+async def search(q: str = Query(min_length=2, max_length=150)):
+    return await providers.search(q)
+
+
+@app.get("/api/admin/release/{mbid}")
+async def release(mbid: uuid.UUID):
+    return await providers.release(str(mbid))
+
+
+@app.get("/api/admin/history")
+def admin_history(offset: int = Query(0, ge=0)):
+    with Session() as db:
+        return [
+            library.row(p, True)
+            for p in db.scalars(select(Play).order_by(Play.started.desc()).offset(offset).limit(50))
+        ]
+
+
+@app.put("/api/admin/history/{id}")
+async def correct(id: int, body: Correction):
+    if player.current and player.current.id == id:
+        raise HTTPException(409, "Wait until this track ends")
+    with Session.begin() as db:
+        p = db.get(Play, id)
+        if not p:
+            raise HTTPException(404)
+        p.track = {**p.track, **body.model_dump(include={"title", "artist", "album", "side"})}
+        p.record_id = body.record_id
+        if p.record_id:
+            r = db.get(Record, p.record_id)
+            if not r:
+                raise HTTPException(404, "Record not found")
+            p.track.update({k: r.public[k] for k in ("art", "genre", "rpm", "year")})
+        p.seconds, p.hidden, p.confidence = body.seconds, body.hidden, "manual"
+    player.revision += 1
+    publish()
+    return {"ok": True}
+
+
+@app.put("/api/admin/maintenance")
+def save_maintenance(body: Maintenance):
+    try:
+        dates = [date.fromisoformat(x.installed) for x in body.styli]
+    except ValueError:
+        raise HTTPException(422, "Invalid installation date")
+    if dates != sorted(dates) or any(x > datetime.now(library.TZ).date() for x in dates):
+        raise HTTPException(422, "Use past or current installation dates in order")
+    with Session.begin() as db:
+        put(db, "care", body.model_dump())
+    return body
+
+
+@app.get("/api/admin/maintenance")
+def maintenance():
+    with Session() as db:
+        care = get(db, "care", Maintenance(styli=[]).model_dump())
+        usage = []
+        dates = [
+            datetime.fromisoformat(x["installed"]).replace(tzinfo=library.TZ).timestamp()
+            for x in care["styli"]
+        ] + [time.time()]
+        for i, s in enumerate(care["styli"]):
+            seconds = (
+                db.scalar(
+                    select(func.sum(Play.seconds)).where(
+                        Play.started >= dates[i], Play.started < dates[i + 1]
+                    )
+                )
+                or 0
+            )
+            hours = max(0, seconds / 3600 + s["offset"])
+            usage.append(
+                dict(
+                    hours=round(hours, 2),
+                    remaining=round(max(0, s["lifetime"] - hours), 2),
+                    daily=round(hours / max(1, (dates[i + 1] - dates[i]) / 86400), 2),
+                )
+            )
+        return dict(**care, usage=usage)
+
+
+@app.get("/api/admin/backup")
+def download():
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".sqlite3") as tmp:
+        path = Path(tmp.name)
+    backup(path)
+    return FileResponse(
+        path,
+        filename="groove-" + str(date.today()) + ".sqlite3",
+        background=BackgroundTask(path.unlink),
+    )
+
+
+@app.get("/api/admin/openapi.json")
+def schema():
+    return app.openapi()
+
+
+app.mount("/", StaticFiles(directory=ROOT / "frontend" / "dist", html=True, check_dir=False))

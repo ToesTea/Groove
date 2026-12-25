@@ -1,0 +1,98 @@
+import asyncio
+
+import httpx
+import numpy as np
+import pytest
+
+from agent.main import choose
+from agent.recognize import Budget, audd, parse_match
+from agent.signal import Detector, periodic
+from backend import providers
+
+
+def test_gate():
+    d = Detector(48000)
+    rng = np.random.default_rng(42)
+    for _ in range(36):
+        d.push(np.zeros(12000), -45)
+    assert not d.music and not d.audio
+    for _ in range(40):
+        d.push(rng.normal(0, 0.1, 12000), -45)
+    assert not d.music
+    # Numerical spectral fixture, never played or persisted.
+    spectrum = np.zeros(6001, dtype=complex)
+    spectrum[[22, 45, 68, 124, 1500]] = 100
+    block = np.fft.irfft(spectrum)
+    for _ in range(35):
+        d.push(block, -50)
+    assert d.music
+    assert len(d.sample()) == 8 * 48000
+    assert len(d.frame["bands"]) == 24
+    assert 0 < d.frame["level"] <= 1
+    for _ in range(8):
+        d.push(np.zeros(12000), -45)
+    assert not d.active
+    with pytest.raises(ValueError):
+        d.sample()
+
+
+def test_runout():
+    rng = np.random.default_rng(1)
+    for lag, rpm in [(90, 33), (67, 45)]:
+        assert periodic(np.tile(rng.random(lag), 5)[:400], rpm)
+        assert not periodic(rng.random(400), rpm)
+        assert not periodic(np.ones(400), rpm)
+
+
+def test_budget(tmp_path):
+    b = Budget(tmp_path)
+    assert b.reserve(1)
+    assert not Budget(tmp_path).reserve(1)
+    assert not b.reserve(0)
+
+
+def test_selection():
+    inputs = {"default": 0, "USB Mic": 1}
+    assert choose(inputs, "") == 1
+    assert choose(inputs, "default") == 0
+    with pytest.raises(KeyError):
+        choose(inputs, "missing")
+
+
+def test_adapter():
+    result = {
+        "title": "Track",
+        "artist": "Artist",
+        "timecode": "01:37",
+        "apple_music": {"durationInMillis": 199800, "genreNames": ["Jazz"]},
+    }
+    assert parse_match(result, 2.4)["position"] == pytest.approx(99.4)
+
+    def respond(request):
+        assert request.url.host == "api.audd.io"
+        assert b"RIFF" in request.content
+        return httpx.Response(200, json={"status": "success", "result": result})
+
+    async def send():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            return await audd(http, "local-test", np.zeros(48000), 48000)
+
+    assert asyncio.run(send())["duration"] == 200
+
+
+def test_import(monkeypatch):
+    async def adapter(*args, **kwargs):
+        return {
+            "title": "Album",
+            "artist-credit": [{"name": "Group"}],
+            "media": [
+                {
+                    "format": '7" Vinyl',
+                    "tracks": [{"number": "B1", "title": "Song", "length": 164000}],
+                }
+            ],
+        }
+
+    monkeypatch.setattr(providers, "musicbrainz", adapter)
+    item = asyncio.run(providers.release("abc"))
+    assert item["size"] == 7 and item["tracks"][0]["side"] == "B"

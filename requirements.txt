@@ -1,0 +1,4 @@
+-r backend/requirements.txt
+-r agent/requirements.txt
+pytest>=8.4,<10
+ruff

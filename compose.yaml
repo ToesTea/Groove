@@ -1,0 +1,40 @@
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      GROOVE_DEMO: "0"
+      GROOVE_DATA: /data
+    restart: unless-stopped
+    volumes:
+      - library:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request as r; r.urlopen(r.Request('http://127.0.0.1:8000/api/live',headers={'Host':os.environ['GROOVE_DOMAIN']}),timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  edge:
+    image: caddy:2-alpine
+    environment:
+      GROOVE_DOMAIN: ${GROOVE_DOMAIN:?Set a public domain in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certs:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  library:
+  certs:
+  caddy_config:
