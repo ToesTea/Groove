@@ -74,6 +74,11 @@ class Config(Model):
 
 
 class Recognition(Model):
+    art: str = Field(
+        "",
+        max_length=512,
+        pattern=r"^(|https://[a-z0-9-]+\.mzstatic\.com/image/[A-Za-z0-9_./%~-]{1,420})$",
+    )
     title: Name
     artist: Name
     album: str = ""
@@ -90,6 +95,7 @@ class Device(Model):
     temp: float | None = None
     devices: list[str] = Field(default_factory=list, max_length=100)
     level: Unit = 0
+    provider: Literal["audd", "shazamio"] = "audd"
     key: bool = False
     calls: int = Field(0, ge=0)
     mic: bool = False

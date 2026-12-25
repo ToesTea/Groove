@@ -184,7 +184,7 @@ function App() {
       {message && <output>{message}</output>}
       <Boundary key={page}>
         <Suspense fallback={<p>Loading…</p>}>
-          {page === "admin" ? (
+          {page === "admin" && import.meta.env.VITE_NETLIFY !== "true" ? (
             <Admin />
           ) : page === "collection" ? (
             <Collection rev={rev} />

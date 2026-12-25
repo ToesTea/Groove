@@ -340,6 +340,7 @@ function Device({
 }) {
   const [c, set] = useState(status.config);
   const d = status.device;
+  const fingerprints = d.provider === "shazamio";
   return (
     <>
       <div className="row">
@@ -359,8 +360,11 @@ function Device({
         {d.mic ? "Open" : "Closed"}
       </label>
       <p>
-        AudD key {d.key ? "present" : "missing"} · {d.calls} monthly requests ·
-        Estimated cost {(d.calls * c.unit_cost).toFixed(2)} USD
+        {fingerprints
+          ? "ShazamIO · Fingerprints only"
+          : `AudD key ${d.key ? "present" : "missing"} · Estimated cost ${(d.calls * c.unit_cost).toFixed(2)} USD`}
+        {" · "}
+        {d.calls} requests this month
       </p>
       <p>
         MusicBrainz {status.musicbrainz ? "configured" : "contact missing"} ·
@@ -368,16 +372,21 @@ function Device({
       </p>
       <h3>Capture and privacy</h3>
       <p>
-        Enable the microphone alone to check its level. Recognition sends short
-        samples to AudD and may capture speech. Settings reach the Pi on its
-        next check-in. Use the hardware mute switch for immediate privacy.
+        Enable the microphone alone to check its level.{" "}
+        {fingerprints
+          ? "Recognition sends locally computed fingerprints to Shazam. Audio stays on the Pi."
+          : "Recognition sends short samples to AudD and may capture speech."}{" "}
+        Settings reach the Pi on its next check-in. Use the hardware mute switch
+        for immediate privacy.
       </p>
       <Fields
         obj={c}
         change={set}
         labels={{
           mic: "Enable microphone",
-          recognize: "Allow AudD sample uploads",
+          recognize: fingerprints
+            ? "Allow Shazam fingerprints"
+            : "Allow AudD sample uploads",
           public: "Publish live status and new plays",
           visual: "Share aggregated meters while playing",
           mono: "Monochrome artwork",
@@ -419,7 +428,7 @@ function Device({
           threshold: "Input threshold (−75 to −10 dBFS)",
           interval: "Recheck seconds (45–900)",
           budget: "Monthly request limit",
-          unit_cost: "Estimated USD per request",
+          ...(fingerprints ? {} : { unit_cost: "Estimated USD per request" }),
         }}
       />
       <h3>Available visitor alerts</h3>

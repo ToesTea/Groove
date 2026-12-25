@@ -14,6 +14,7 @@ import httpx
 import psutil
 
 from .recognize import Budget, audd
+from .shazam import fingerprint
 from .signal import Detector
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -36,7 +37,7 @@ def choose(devices, selected):
     if selected:
         return devices[selected]
     for name, i in devices.items():
-        if any(k in name.lower() for k in ("usb", "conference", "speakerphone")):
+        if any(k in name.lower() for k in ("tonor", "usb", "conference", "speakerphone")):
             return i
     if not devices:
         raise ValueError("Missing input")
@@ -52,6 +53,7 @@ def system(devices, level, budget, opened):
         temp=round(int(temp.read_text()) / 1000, 1) if temp.exists() else None,
         devices=list(devices)[:100],
         level=level,
+        provider=os.getenv("GROOVE_PROVIDER", "audd"),
         key=bool(os.getenv("AUDD_TOKEN")),
         calls=budget.used(),
         mic=opened,
@@ -60,6 +62,9 @@ def system(devices, level, budget, opened):
 
 class Agent:
     def __init__(self, url, token, sd):
+        self.provider = os.getenv("GROOVE_PROVIDER", "audd")
+        if self.provider not in {"audd", "shazamio"}:
+            raise ValueError("Unknown recognition provider")
         self.url = url + "/api/pi/"
         self.auth = {"Authorization": "Bearer " + token}
         self.sd = sd
@@ -200,7 +205,9 @@ class Agent:
                 self.match = self.upload.result()
                 self.result = "match" if self.match else "miss"
                 self.state = "playing" if self.match else "unknown"
-            except (ValueError, TypeError, KeyError, httpx.HTTPError) as exc:
+            except Exception as exc:
+                # Provider libraries raise several transport and decoder exceptions.
+                # Never log payloads, signature data or credentials.
                 log("provider_error", kind=type(exc).__name__)
                 self.result = "error"
                 self.state = "unavailable"
@@ -217,12 +224,18 @@ class Agent:
             token = os.getenv("AUDD_TOKEN")
             self.last_attempt = now
             self.deadline = None
-            if token and self.budget.reserve(cfg["budget"]):
+            signature = self.provider == "shazamio"
+            if (signature or token) and self.budget.reserve(cfg["budget"]):
                 self.state = "recognizing"
-                self.upload = asyncio.create_task(audd(provider, token, dsp.sample(), dsp.rate))
+                task = (
+                    fingerprint(dsp.sample(), dsp.rate)
+                    if signature
+                    else audd(provider, token, dsp.sample(), dsp.rate)
+                )
+                self.upload = asyncio.create_task(task)
             else:
                 self.state = "unavailable"
-                self.result = "limit" if token else "disabled"
+                self.result = "limit" if signature or token else "disabled"
                 self.next_check = now + 60
         if prev != self.state or self.result:
             await self.heartbeat(cloud)

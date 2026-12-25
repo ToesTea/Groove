@@ -132,7 +132,7 @@ class Playback:
         t = (
             metadata(record.public, idx)
             if record
-            else dict(**m.model_dump(exclude={"position"}), art="", rpm=0, side="")
+            else dict(**m.model_dump(exclude={"position"}), rpm=0, side="")
         )
         if not t["duration"]:
             t["duration"] = m.duration

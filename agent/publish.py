@@ -1,0 +1,111 @@
+"""Push only the public, read-only view of the local application to Netlify."""
+
+import gzip
+import hashlib
+import json
+import os
+import re
+import time
+from urllib.parse import urlsplit
+
+import httpx
+
+LOCAL = "http://127.0.0.1:8125/api/"
+ART = re.compile(r"^/api/art/([a-f0-9]{32})$")
+
+
+class Publisher:
+    def __init__(self, http, origin, token, zone):
+        url = urlsplit(origin)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.username
+            or url.path
+            or url.query
+            or url.fragment
+        ):
+            raise ValueError("Set the exact Netlify HTTPS origin")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{64}", token):
+            raise ValueError("Invalid publish token")
+        self.http = http
+        self.api = origin + "/api/"
+        self.verifier = hashlib.sha256(token.encode()).hexdigest()
+        self.headers = {
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/octet-stream",
+        }
+        self.zone = zone
+        self.paired = False
+        self.last = self.revision = None
+        self.sent = 0
+        self.images = set()
+
+    def post(self, key, data):
+        if not self.paired:
+            pairing = self.http.get(self.api + "pair").raise_for_status().json()
+            if pairing.get("verifier") != self.verifier:
+                raise ValueError("Site is not paired with this device")
+            self.paired = True
+        if not isinstance(data, bytes):
+            data = gzip.compress(json.dumps(data, separators=(",", ":")).encode(), compresslevel=3)
+        response = self.http.post(self.api + "publish/" + key, headers=self.headers, content=data)
+        if response.raise_for_status().json().get("ok") is not True:
+            raise ValueError("Unexpected publish response")
+
+    def get(self, path):
+        return self.http.get(LOCAL + path).raise_for_status().json()
+
+    def library(self):
+        # Both endpoints omit private fields, hidden sessions and predicted tracks.
+        records = self.get("records")
+        history = self.get("history?limit=5000")
+        for item in records + history:
+            m = ART.fullmatch(item.get("art", ""))
+            if m and m[1] not in self.images:
+                key = "art/" + m[1]
+                image = self.http.get(LOCAL + key).raise_for_status()
+                if image.headers.get("content-type") == "image/jpeg":
+                    self.post(key, image.content)
+                    self.images.add(m[1])
+        self.post("library", {"records": records, "history": history, "zone": self.zone})
+
+    def tick(self):
+        live = self.get("live")
+        if live.get("demo") is not False:
+            raise ValueError("Demo publishing disabled")
+        live["visual"] = False
+        stamp = live["state"], live["revision"]
+        interval = 40 if live["state"] == "playing" else 120
+        if self.last != stamp or time.monotonic() - self.sent >= interval:
+            self.post("live", live)
+            self.sent = time.monotonic()
+            if self.last != stamp:
+                print("publish live", live["state"], flush=True)
+            self.last = stamp
+        if self.revision != stamp[1] and stamp[0] != "private":
+            self.library()
+            self.revision = stamp[1]
+            print("publish library synced", flush=True)
+
+
+def main():
+    with httpx.Client(timeout=14, trust_env=False, follow_redirects=False) as http:
+        pub = Publisher(
+            http, os.environ["GROOVE_SITE"], os.environ["PUBLISH_TOKEN"], os.environ["GROOVE_TZ"]
+        )
+        delay = 2
+        while True:
+            try:
+                pub.tick()
+                delay = 2
+            except (ValueError, KeyError, TypeError, httpx.HTTPError) as exc:
+                delay = min(90, delay * 2)
+                pub.paired = False
+                status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else ""
+                print("publish retry", type(exc).__name__, status, flush=True)
+            time.sleep(delay)
+
+
+if __name__ == "__main__":
+    main()

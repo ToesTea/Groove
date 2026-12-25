@@ -179,6 +179,29 @@ export function useLive() {
         if (!closed) timer = window.setTimeout(connect, 4000);
       };
     }
+    if (import.meta.env.VITE_NETLIFY === "true") {
+      let pending = false;
+      const poll = async () => {
+        if (closed || document.hidden || pending) return;
+        pending = true;
+        clearTimeout(timer);
+        try {
+          update(await api<Live>("live"));
+        } catch {
+          if (!closed) offline(true);
+        } finally {
+          pending = false;
+          if (!closed) timer = window.setTimeout(poll, 8000);
+        }
+      };
+      void poll();
+      document.addEventListener("visibilitychange", poll);
+      return () => {
+        closed = true;
+        clearTimeout(timer);
+        document.removeEventListener("visibilitychange", poll);
+      };
+    }
     connect();
     const watch = setInterval(() => {
       if (Date.now() - last > 25000) ws.close();
