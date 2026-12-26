@@ -396,6 +396,102 @@ def test_loud_speaker_mode_recognizes_sustained_signal_above_calibrated_level(ri
     asyncio.run(flow())
 
 
+def test_strict_speaker_gate_rejects_quiet_music_and_recovers_after_gap(rig):
+    async def flow():
+        rig.cloud.cfg["strict_threshold"] = -25
+        await rig.agent.heartbeat(rig.cloud)
+        # TONE_A normally qualifies for recognition, but is below -25 dBFS.
+        await rig.drive(30, TONE_A)
+        assert not rig.calls
+        await rig.drive(1, TONE_A * 4)
+        await rig.drive(15, TONE_A)
+        assert not rig.calls
+        await rig.drive(13, TONE_A * 4)
+        assert len(rig.calls) == 1 and rig.agent.state == "playing"
+        await rig.drive(2, SILENCE)
+        assert rig.agent.state == "playing"
+        await rig.drive(10, TONE_A * 4)
+        assert rig.agent.state == "playing"
+        await rig.drive(5, TONE_B)
+        assert rig.agent.state == "idle"
+        # Occasional loud spikes from other sources cannot reopen the gate.
+        await rig.drive(45, lambda now: TONE_B * 4 if now % 3 == 0 else TONE_B)
+        assert len(rig.calls) == 1
+        await rig.drive(13, TONE_B * 4)
+        assert len(rig.calls) == 2 and rig.agent.state == "playing"
+
+    asyncio.run(flow())
+
+
+def test_strict_speaker_discards_pending_match_when_speakers_stop(rig, monkeypatch):
+    async def flow():
+        release = asyncio.Event()
+
+        async def pending(sample, rate):
+            await release.wait()
+            return dict(title="Old track", artist="Artist", position=12)
+
+        monkeypatch.setattr(main, "fingerprint", pending)
+        rig.cloud.cfg["strict_threshold"] = -25
+        rig.cloud.cfg["loud_threshold"] = -25
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(12, TONE_A * 4)
+        assert rig.agent.upload is not None
+        await rig.drive(1, TONE_B)
+        release.set()
+        await rig.drive(5, TONE_B)
+        assert rig.agent.state == "idle" and rig.agent.upload is None
+        assert all(not e.get("match") for e in rig.cloud.events)
+
+    asyncio.run(flow())
+
+
+def test_strict_gate_applies_to_audd_without_enabling_loud_override(rig, monkeypatch):
+    async def flow():
+        rig.agent.provider = "audd"
+        monkeypatch.setenv("AUDD_TOKEN", "test-only")
+        called = []
+
+        async def fake_audd(*args):
+            called.append(True)
+            return dict(title="Track", artist="Artist", position=8)
+
+        monkeypatch.setattr(main, "audd", fake_audd)
+        rig.cloud.cfg.update(strict_threshold=-25, loud_threshold=-25)
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(20, TONE_A)
+        await rig.drive(20, np.random.default_rng(42).normal(0, 0.1, TONE_A.shape))
+        assert not called
+        await rig.drive(12, TONE_A * 4)
+        assert called == [True]
+
+    asyncio.run(flow())
+
+
+def test_enabling_strict_gate_cancels_unfiltered_request(rig, monkeypatch):
+    async def flow():
+        cancelled = asyncio.Event()
+
+        async def pending(sample, rate):
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+
+        monkeypatch.setattr(main, "fingerprint", pending)
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(13, TONE_A)
+        assert rig.agent.upload is not None
+        rig.cloud.cfg["strict_threshold"] = -25
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(30, TONE_A)
+        assert cancelled.is_set() and rig.agent.upload is None
+        assert rig.agent.budget.used() == 1
+        assert any(e.get("speaker_gate") == -25 for e in rig.cloud.events)
+
+    asyncio.run(flow())
+
+
 def test_loud_override_ignored_for_audd(rig, monkeypatch):
     async def flow():
         rig.agent.provider = "audd"

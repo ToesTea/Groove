@@ -439,6 +439,46 @@ function Device({
           ...(fingerprints ? {} : { unit_cost: "Estimated USD per request" }),
         }}
       />
+      <h3>Strict speaker recognition</h3>
+      <label>
+        <input
+          type="checkbox"
+          checked={c.strict_threshold != null}
+          onChange={(e) =>
+            set({
+              ...c,
+              strict_threshold: e.target.checked
+                ? (c.loud_threshold ?? -25)
+                : null,
+            })
+          }
+        />
+        Ignore music below the speaker level
+      </label>
+      {c.strict_threshold != null && (
+        <label>
+          Speaker threshold (-60 to -3 dBFS)
+          <input
+            type="number"
+            min={-60}
+            max={-3}
+            step={1}
+            value={c.strict_threshold}
+            onChange={(e) =>
+              set({ ...c, strict_threshold: Number(e.target.value) })
+            }
+          />
+        </label>
+      )}
+      <p>
+        Use the input meter above to compare phone music and vinyl at their
+        usual volumes. Set this threshold above the phone and below the record.
+        At least 75% of a recognition sample must exceed the effective threshold
+        (the higher of this and the normal input threshold). Short quiet
+        passages retain the existing match; sustained quiet stops playback
+        detection after about four seconds. Volume alone cannot identify the
+        physical source.
+      </p>
       {fingerprints && (
         <>
           <h3>Speaker-side recognition</h3>
@@ -470,9 +510,10 @@ function Device({
           <p>
             Set the threshold above the level of normal conversation, but below
             the level of playing music. The normal input threshold still
-            applies. Sustained loud sound can trigger a Shazam fingerprint even
-            without a tonal match; loud voices and other noises may also trigger
-            a request. Raw audio remains on the Pi.
+            applies, including the strict speaker threshold when enabled.
+            Sustained loud sound can trigger a Shazam fingerprint even without a
+            tonal match; loud voices and other noises may also trigger a
+            request. Raw audio remains on the Pi.
           </p>
         </>
       )}

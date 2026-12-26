@@ -63,6 +63,7 @@ class Config(Model):
     device: str = ""
     threshold: int = Field(-43, ge=-75, le=-10)
     loud_threshold: int | None = Field(None, ge=-60, le=-3)
+    strict_threshold: int | None = Field(None, ge=-60, le=-3)
     interval: int = Field(160, ge=45, le=900)
     budget: int = Field(250, ge=0, le=100000)
     unit_cost: float = Field(0.005, ge=0, le=10)
@@ -72,6 +73,13 @@ class Config(Model):
     alerts: list[Literal["5", "1", "end", "runout"]] = ["5", "1", "end", "runout"]
     preferred: int | None = None
     scrobble: bool = False
+
+    def speaker_gate(self):
+        return (
+            max(self.threshold, self.strict_threshold)
+            if self.strict_threshold is not None
+            else None
+        )
 
 
 class Recognition(Model):
@@ -105,6 +113,7 @@ class Device(Model):
 
 
 class Event(Model):
+    speaker_gate: int | None = Field(None, ge=-60, le=-3)
     wave: list[Annotated[int, Field(ge=0, le=31)]] = Field(default_factory=list, max_length=320)
     wave_end: int | None = Field(default=None, ge=0, le=9007199254740991)
     state: Literal[

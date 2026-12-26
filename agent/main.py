@@ -211,6 +211,8 @@ class Agent:
                 bool(self.stream),
             ),
         )
+        if self.cfg.get("strict_threshold") is not None:
+            event["speaker_gate"] = max(self.cfg["threshold"], self.cfg["strict_threshold"])
         res = await cloud.post(self.url + "update", json=event, headers=self.auth)
         res.raise_for_status()
         cfg = res.json()
@@ -220,9 +222,14 @@ class Agent:
         loud_changed = self.provider == "shazamio" and cfg.get("loud_threshold") != self.cfg.get(
             "loud_threshold"
         )
+        strict_changed = cfg.get("strict_threshold") != self.cfg.get("strict_threshold") or (
+            cfg.get("strict_threshold") is not None
+            and cfg["threshold"] != self.cfg.get("threshold")
+        )
         if (
             not cfg["mic"]
             or loud_changed
+            or strict_changed
             or any(cfg[k] != self.cfg.get(k) for k in ["device", "recognize"])
         ):
             self.stop()
@@ -289,6 +296,7 @@ class Agent:
                 cfg["side_end"],
                 cfg["rpm"],
                 loud_threshold=cfg.get("loud_threshold") if self.provider == "shazamio" else None,
+                strict_threshold=cfg.get("strict_threshold"),
             )
             if was_music and not dsp.music:
                 self.music_gap_since = now
@@ -310,7 +318,12 @@ class Agent:
             self.cancel_upload()
             self.match = None
             self.reset_schedule()
-        elif self.upload and self.upload.done() and not self.discard_upload:
+        elif (
+            self.upload
+            and self.upload.done()
+            and not self.discard_upload
+            and (cfg.get("strict_threshold") is None or dsp.music)
+        ):
             try:
                 self.match = self.upload.result()
                 self.result = "match" if self.match else "miss"
@@ -357,7 +370,11 @@ class Agent:
                 log(
                     "recognition_attempt",
                     provider=self.provider,
-                    trigger="level" if dsp.loud_trigger else "music",
+                    trigger="strict"
+                    if cfg.get("strict_threshold") is not None
+                    else "level"
+                    if dsp.loud_trigger
+                    else "music",
                 )
                 if change_due:
                     self.change_cooldown = now + CHANGE_COOLDOWN

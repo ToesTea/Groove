@@ -185,6 +185,7 @@ class Playback:
             or not new.mic
             or not new.recognize
             or self.config.preferred != new.preferred
+            or self.config.speaker_gate() != new.speaker_gate()
         ):
             self.close(db, now)
             self.session = ""
@@ -377,6 +378,18 @@ class Playback:
             self.tick(db, now)
         self.last_seen = now
         self.device = e.status
+        if e.speaker_gate != self.config.speaker_gate():
+            # Old listeners and results from a previous calibration must not
+            # create history while the new strict gate is being applied.
+            self.close(db, now)
+            self.disallow_resume(db)
+            self.session = ""
+            self.side_end = 0
+            self.runout = False
+            self.wave = []
+            self.wave_end = None
+            self.state = "idle" if self.config.mic else "muted"
+            return True
         self.wave = e.wave if self.config.visual and self.config.public else []
         self.wave_end = e.wave_end if self.wave else None
         if e.result:
@@ -498,6 +511,7 @@ class Playback:
                 "recognize",
                 "threshold",
                 "loud_threshold",
+                "strict_threshold",
                 "device",
                 "interval",
                 "budget",

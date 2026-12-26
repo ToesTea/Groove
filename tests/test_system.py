@@ -13,7 +13,7 @@ from tests.conftest import ORIGIN, TOKEN
 HEAD = {"Authorization": "Bearer " + TOKEN}
 
 
-def update(c, num=1, state="playing", title="One", pos=12):
+def update(c, num=1, state="playing", title="One", pos=12, **extra):
     return c.post(
         "/api/pi/update",
         headers=HEAD,
@@ -24,6 +24,7 @@ def update(c, num=1, state="playing", title="One", pos=12):
             boot="f" * 32,
             result="match" if title else "",
             match=dict(artist="Artist", title=title, position=pos) if title else None,
+            **extra,
         ),
     )
 
@@ -198,3 +199,20 @@ def test_loud_threshold_owner_config_and_pi_advice(admin):
     assert "loud_threshold" not in admin.get("/api/live").json()
     config(admin, loud_threshold=None)
     assert update(admin, num=2, state="idle", title=None).json()["loud_threshold"] is None
+
+
+def test_strict_threshold_owner_config_and_pi_advice(admin):
+    assert admin.get("/api/admin/status").json()["config"]["strict_threshold"] is None
+    for invalid in (-61, 0):
+        assert admin.put("/api/admin/config", json={"strict_threshold": invalid}).status_code == 422
+    config(admin, strict_threshold=-25)
+    assert update(admin, state="idle", title=None).json()["strict_threshold"] == -25
+    assert "strict_threshold" not in admin.get("/api/live").json()
+    update(admin, num=2, title="Unfiltered phone track")
+    update(admin, num=3, title="Old calibration", speaker_gate=-30)
+    assert admin.get("/api/live").json()["state"] == "idle"
+    assert not admin.get("/api/history").json()
+    update(admin, num=4, title="Loud vinyl", speaker_gate=-25)
+    assert admin.get("/api/live").json()["title"] == "Loud vinyl"
+    config(admin, strict_threshold=None)
+    assert update(admin, num=5, state="idle", title=None).json()["strict_threshold"] is None

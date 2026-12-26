@@ -33,6 +33,7 @@ class Detector:
         self.envelope = deque(maxlen=400)
         self.votes = deque(maxlen=32)
         self.loud_votes = deque(maxlen=self.audio.maxlen)
+        self.strict_votes = deque(maxlen=self.audio.maxlen)
         self.loud_trigger = False
         self.energy = deque(maxlen=16)
         self.quiet = 0
@@ -51,7 +52,9 @@ class Detector:
         self.change_votes = 0
         self.changed = False
 
-    def push(self, block, threshold, side_end=False, rpm=33, loud_threshold=None):
+    def push(
+        self, block, threshold, side_end=False, rpm=33, loud_threshold=None, strict_threshold=None
+    ):
         x = block.astype(np.float32, copy=False)
         x = x - x.mean()
         rms = np.sqrt(np.mean(x * x))
@@ -71,7 +74,11 @@ class Detector:
             "bands": quantized.tolist(),
             "level": round(float(np.clip((db + 70) / 60, 0, 1)) * 31) / 31,
         }
+        strict = strict_threshold is not None
+        if strict:
+            threshold = max(threshold, strict_threshold)
         loud = db >= threshold
+        self.strict_votes.append(bool(loud))
         # Optional calibrated speaker-side gate. Require most of a complete
         # sample above the higher threshold, not a single loud transient.
         loud_enough = loud_threshold is not None and db >= max(threshold, loud_threshold)
@@ -128,8 +135,14 @@ class Detector:
         self.envelope.extend(np.sqrt((chunks**2).mean(axis=1)))
         self.block += 1
         self.quiet = 0 if loud else self.quiet + 1
-        self.interrupted = self.quiet >= 8
+        # Strict mode holds the current match through brief quiet passages,
+        # but even repeated short loud transients cannot keep a quiet room alive.
+        self.interrupted = self.quiet >= (16 if strict else 8)
+        if strict and not loud and len(self.strict_votes) >= 20:
+            self.interrupted |= sum(list(self.strict_votes)[-20:]) <= 4
         ready = len(self.audio) == self.audio.maxlen and self.quiet == 0
+        if strict:
+            ready = ready and sum(self.strict_votes) * 4 >= self.audio.maxlen * 3
         spectral_music = ready and sum(self.votes) >= 18
         self.loud_trigger = bool(
             ready
@@ -151,6 +164,7 @@ class Detector:
             self.audio.clear()
             self.votes.clear()
             self.loud_votes.clear()
+            self.strict_votes.clear()
             self.loud_trigger = False
             self.profiles.clear()
             self.mark_attempt()
