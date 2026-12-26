@@ -249,7 +249,7 @@ function Progress({ d, elapsed }: { d: Live; elapsed: number }) {
     >
       <div
         className="wave"
-        title={d.demo ? "Demo" : "Recent microphone levels · last 9 seconds"}
+        title={d.demo ? "Demo" : "Recent microphone levels · buffered playback"}
       >
         {d.demo ? (
           <svg
@@ -358,6 +358,14 @@ function Player({ d }: { d: Live }) {
         "—"
       ),
     ],
+    [
+      RefreshCw,
+      d.side && d.flip != null && !d.next && d.side === "B"
+        ? "Side ends"
+        : "Flip in",
+      d.flip != null ? "~" + clock(d.flip - elapsed) : "—",
+    ],
+    [Timer, "Session", clock(d.session + elapsed, true)],
   ] as const;
   return (
     <main className="playing">
@@ -408,23 +416,13 @@ function Player({ d }: { d: Live }) {
               {d.genre && <span>{d.genre}</span>}
             </div>
           </div>
-          <div>
-            <Progress d={d} elapsed={elapsed} />
-            <div className="session-timers">
-              <span>
-                <RefreshCw aria-hidden="true" />
-                <small>
-                  {d.side && d.flip != null && !d.next && d.side === "B"
-                    ? "Side ends"
-                    : "Flip in"}
-                </small>{" "}
-                {d.flip != null ? "~" + clock(d.flip - elapsed) : "-"}
-              </span>
-              <span>
-                <Timer aria-hidden="true" />
-                <small>Session</small> {clock(d.session + elapsed, true)}
-              </span>
-            </div>
+          <Progress d={d} elapsed={elapsed} />
+          <div className="next">
+            <CornerDownRight />
+            <small>
+              {d.order_source === "digital" ? "Next on album" : "Up next"}
+            </small>
+            <span>{d.next || "—"}</span>
           </div>
         </div>
       </div>
@@ -437,40 +435,30 @@ function Player({ d }: { d: Live }) {
           Data provided by Discogs.
         </a>
       ) : null}
-      <details className="playback-details">
-        <summary>Playback details</summary>
-        <div className="next">
-          <CornerDownRight />
-          <small>
-            {d.order_source === "digital" ? "Next on album" : "Up next"}
-          </small>
-          <span>{d.next || "—"}</span>
-        </div>
-        <footer>
-          {metrics.map(([Icon, label, value]) => (
-            <div key={label}>
-              <Icon />
-              <div>
-                <small>{label}</small>
-                <strong
-                  title={
-                    label === "Speed" && d.conflicts?.includes("rpm")
-                      ? "Matching releases disagree on playback speed"
-                      : automatic &&
-                          (label === "Side" ||
-                            label === "Track" ||
-                            label === "Speed")
-                        ? "Estimated from matching vinyl releases"
-                        : undefined
-                  }
-                >
-                  {value}
-                </strong>
-              </div>
+      <footer>
+        {metrics.map(([Icon, label, value]) => (
+          <div key={label}>
+            <Icon />
+            <div>
+              <small>{label}</small>
+              <strong
+                title={
+                  label === "Speed" && d.conflicts?.includes("rpm")
+                    ? "Matching releases disagree on playback speed"
+                    : automatic &&
+                        (label === "Side" ||
+                          label === "Track" ||
+                          label === "Speed")
+                      ? "Estimated from matching vinyl releases"
+                      : undefined
+                }
+              >
+                {value}
+              </strong>
             </div>
-          ))}
-        </footer>
-      </details>
+          </div>
+        ))}
+      </footer>
     </main>
   );
 }

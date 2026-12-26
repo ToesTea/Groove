@@ -1019,59 +1019,6 @@ dd {
   }
 }
 
-/* The disclosure keeps the primary listening view clear at every viewport. */
-.playback-details {
-  border-top: var(--rule);
-  padding: 0 2.2%;
-}
-.playback-details summary {
-  cursor: pointer;
-  padding: 14px 0;
-  min-height: 44px;
-  font: 500 12px/1.45 var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-}
-.playback-details summary:focus-visible {
-  outline: 2px solid white;
-  outline-offset: 3px;
-}
-.playback-details .next {
-  padding: 8px 0 12px;
-}
-.playback-details footer {
-  padding-inline: 0;
-  padding-block: 18px 24px;
-}
 .wave svg {
   overflow: hidden;
-}
-@media (max-width: 1050px) {
-  .playback-details {
-    padding-inline: 0;
-  }
-}
-.session-timers {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  margin-top: 12px;
-  font: 400 clamp(12px, 0.9vw, 17px) var(--mono);
-}
-.session-timers span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.session-timers small {
-  font-size: 10px;
-  opacity: 0.65;
-}
-.session-timers svg {
-  width: 14px;
-  height: 14px;
-}
-.playback-details footer > div:last-child {
-  grid-column: auto;
 }

@@ -51,22 +51,16 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await expect(
       page.getByRole("heading", { name: "Test track" }),
     ).toBeVisible();
-    const summary = page.getByText("Playback details", { exact: true });
-    await expect(summary).toBeVisible();
     await expect(
-      page.getByText("Next track", { exact: true }),
-    ).not.toBeVisible();
-    await summary.focus();
-    await page.keyboard.press("Enter");
+      page.getByText("Playback details", { exact: true }),
+    ).toHaveCount(0);
     await expect(page.getByText("Next track", { exact: true })).toBeVisible();
-    await page.keyboard.press("Space");
-    await expect(
-      page.getByText("Next track", { exact: true }),
-    ).not.toBeVisible();
     await expect(page.locator(".times")).toContainText("03:20");
-    await expect(page.locator(".session-timers")).toBeVisible();
-    await expect(page.locator(".session-timers")).toContainText("Session");
-    await expect(page.locator(".session-timers")).toContainText("Flip in");
+    const footer = page.locator("footer");
+    await expect(footer).toBeVisible();
+    for (const label of ["Side", "Track", "Speed", "Session", "Flip in"]) {
+      await expect(footer.getByText(label, { exact: true })).toBeVisible();
+    }
     await expect(page.locator(".metadata")).toContainText("Jazz");
     const group = page.locator(".wave g");
     const path = group.locator("path");
@@ -75,36 +69,41 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(mobile ? 390 : 1440);
-    await group.evaluate((el) => {
-      const observer = new MutationObserver(() => {
-        if (el.getAttribute("transform") !== "translate(0 0)")
-          el.setAttribute("data-scrolled", "true");
-      });
-      observer.observe(el, {
-        attributes: true,
-        attributeFilter: ["transform"],
-      });
-    });
-    socket!.send(JSON.stringify({ ...live, wave: next }));
-    if (reducedMotion === "no-preference") {
-      await expect(group).toHaveAttribute("transform", /translate\(-[1-9]/);
+    if (!mobile) {
+      // Motion must continue even before a new snapshot arrives, not just for
+      // the first 900 ms following each delivery.
+      await expect(path).not.toHaveAttribute("d", initial!);
+      await expect(group).toHaveAttribute("transform", /translate\(-[0-9]/);
+      await page.waitForTimeout(1100);
+      const later = await path.getAttribute("d");
+      await expect(path).not.toHaveAttribute("d", later!);
     }
-    await expect(group).toHaveAttribute("transform", "translate(0 0)");
-    await expect(path).not.toHaveAttribute("d", initial!);
-    const final = await path.getAttribute("d");
-    expect(final!.match(/M/g)).toHaveLength(150);
-    if (reducedMotion === "reduce")
-      await expect(group).not.toHaveAttribute("data-scrolled", "true");
     socket!.send(JSON.stringify({ ...live, wave: next }));
-    await expect(group).toHaveAttribute("transform", "translate(0 0)");
-    await expect(path).toHaveAttribute("d", final!);
+    if (mobile) {
+      await expect(path).not.toHaveAttribute("d", initial!);
+      await expect(group).toHaveAttribute("transform", "translate(0 0)");
+      const final = await path.getAttribute("d");
+      expect(final!.match(/M/g)).toHaveLength(150);
+      socket!.send(JSON.stringify({ ...live, wave: next }));
+      await expect(path).toHaveAttribute("d", final!);
+    } else {
+      await expect(group).toHaveAttribute("transform", /translate\(-[0-9]/);
+      expect(
+        (await path.getAttribute("d"))!.match(/M/g)!.length,
+      ).toBeLessThanOrEqual(151);
+    }
     socket!.send(JSON.stringify({ ...live, wave: [] }));
     await expect(path).toHaveAttribute("d", "");
+    await expect(group).toHaveAttribute("transform", "translate(0 0)");
     socket!.send(JSON.stringify({ ...live, wave: first }));
-    await expect(path).toHaveAttribute("d", initial!);
-    socket!.send(JSON.stringify({ ...live, wave: next }));
-    if (!mobile)
-      await expect(group).toHaveAttribute("transform", /translate\(-[1-9]/);
+    await expect(path).toHaveAttribute("d", /M.*M/);
+    if (!mobile) {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect(group).toHaveAttribute("transform", "translate(0 0)");
+      expect((await path.getAttribute("d"))!.match(/M/g)).toHaveLength(150);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await expect(group).toHaveAttribute("transform", /translate\(-[0-9]/);
+    }
     await socket!.close();
     await expect(page.getByText("Reconnecting.")).toBeVisible({
       timeout: 2500,
