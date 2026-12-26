@@ -4,6 +4,7 @@ import {
   Suspense,
   useState,
   useEffect,
+  useLayoutEffect,
   useRef,
   type ReactNode,
 } from "react";
@@ -28,6 +29,13 @@ import { Collection, Details, History, Statistics, Cover } from "./library";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { LiveWave } from "./waveform";
+import {
+  playerLayout,
+  layoutFields,
+  infoFit,
+  PLAYER_LAYOUT_KEY,
+  type PlayerLayout,
+} from "./player-layout";
 import "./style.css";
 const Admin = lazy(() => import("./admin"));
 const states: Record<string, string> = {
@@ -72,6 +80,21 @@ function App() {
     [alerts, toggle] = useState(false),
     [message, notify] = useState("");
   const group = page.startsWith("record/") ? "collection" : page;
+  const [layout, setLayout] = useState<PlayerLayout>(() => {
+    try {
+      return playerLayout(localStorage.getItem(PLAYER_LAYOUT_KEY));
+    } catch {
+      return "full";
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(PLAYER_LAYOUT_KEY, layout);
+    } catch {
+      /* The selected layout still works in this session. */
+    }
+  }, [layout]);
+  const playerScreen = group === "" && !lost && live?.state === "playing";
   useEffect(() => {
     const go = () => {
         set(path());
@@ -136,7 +159,13 @@ function App() {
   };
   const rev = live?.revision || 0;
   return (
-    <div className={"shell " + (live?.mono ? "monoart" : "")}>
+    <div
+      className={
+        "shell " +
+        (live?.mono ? "monoart " : "") +
+        (playerScreen ? "player-screen" : "")
+      }
+    >
       <header>
         <a className="brand" href="#/">
           <img src="/mark.svg" alt="" />
@@ -155,6 +184,19 @@ function App() {
         </nav>
         <div className="tools">
           {live?.demo && <span className="demo">Demo</span>}
+          {group === "" && (
+            <select
+              className="player-layout-select"
+              aria-label="Player layout"
+              title="Player layout"
+              value={layout}
+              onChange={(e) => setLayout(playerLayout(e.target.value))}
+            >
+              <option value="full">Full</option>
+              <option value="standard">Standard</option>
+              <option value="minimal">Minimal</option>
+            </select>
+          )}
           {live?.alerts.length ? (
             <button
               aria-label={alerts ? "Disable alerts" : "Enable alerts"}
@@ -204,7 +246,7 @@ function App() {
           ) : page === "visualizer" && live.visual ? (
             <Visualizer d={live} />
           ) : live.state === "playing" ? (
-            <Player d={live} />
+            <Player d={live} layout={layout} />
           ) : (
             <Standby d={live} />
           )}
@@ -236,7 +278,15 @@ function Standby({ d }: { d: Live }) {
     </main>
   );
 }
-function Progress({ d, elapsed }: { d: Live; elapsed: number }) {
+function Progress({
+  d,
+  elapsed,
+  showRemaining,
+}: {
+  d: Live;
+  elapsed: number;
+  showRemaining: boolean;
+}) {
   const pos = Math.min(d.duration || Infinity, d.position + elapsed);
   const known = d.position_known !== false;
   return (
@@ -303,18 +353,20 @@ function Progress({ d, elapsed }: { d: Live; elapsed: number }) {
           {known ? `${d.demo ? "" : "≈ "}${clock(pos)}` : "—"}{" "}
           <span className="dim">/ {d.duration ? clock(d.duration) : "—"}</span>
         </span>
-        <span>
-          {!known
-            ? "Position unknown"
-            : d.duration
-              ? "−" + clock(Math.ceil(d.duration - pos))
-              : "Length unknown"}
-        </span>
+        {showRemaining && (
+          <span>
+            {!known
+              ? "Position unknown"
+              : d.duration
+                ? "−" + clock(Math.ceil(d.duration - pos))
+                : "Length unknown"}
+          </span>
+        )}
       </div>
     </div>
   );
 }
-function Player({ d }: { d: Live }) {
+function Player({ d, layout }: { d: Live; layout: PlayerLayout }) {
   const elapsed = Math.max(0, (useTime(250) - d.received) / 1000);
   const href = d.record_id ? "#/record/" + d.record_id : undefined;
   if (d.discogs_expires && Date.now() >= d.discogs_expires * 1000) {
@@ -332,6 +384,70 @@ function Player({ d }: { d: Live }) {
       vinyl_confidence: "unknown",
     };
   }
+  const fields = layoutFields(layout);
+  const stage = useRef<HTMLDivElement>(null);
+  const info = useRef<HTMLDivElement>(null);
+  // Fit long metadata and small/short screens without clipping any selected
+  // field. CSS normally fits the viewport without reducing the type further.
+  useLayoutEffect(() => {
+    const area = stage.current!,
+      content = info.current!;
+    let active = true;
+    let frame = 0;
+    const fit = () => {
+      if (!active) return;
+      content.style.setProperty("--fit", "1");
+      const css = getComputedStyle(area);
+      let available =
+        area.clientHeight -
+        parseFloat(css.paddingTop) -
+        parseFloat(css.paddingBottom);
+      if (
+        css.getPropertyValue("--stacked-player").trim() === "1" &&
+        fields.artwork
+      ) {
+        // Reserve room for the cover even if an album or track title is long.
+        available -=
+          Math.min(available * 0.32, Math.max(48, available * 0.18)) +
+          parseFloat(css.rowGap);
+      }
+      let factor = 1;
+      for (let i = 0; i < 3; i++) {
+        const measured = content.getBoundingClientRect().height;
+        if (measured <= available + 0.5 || available <= 0) break;
+        factor *= infoFit(available, measured) * 0.98;
+        content.style.setProperty("--fit", String(factor));
+      }
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
+    fit();
+    const observer = new ResizeObserver(schedule);
+    observer.observe(area);
+    void document.fonts.ready.then(() => {
+      if (active) schedule();
+    });
+    return () => {
+      active = false;
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [
+    layout,
+    fields.artwork,
+    d.title,
+    d.artist,
+    d.album,
+    d.year,
+    d.genre,
+    d.next,
+    d.estimated,
+    d.visual,
+    d.duration,
+    d.position_known,
+  ]);
   const automatic = d.vinyl_confidence === "estimated";
   const metrics = [
     [Disc3, "Side", d.side || "—"],
@@ -368,32 +484,36 @@ function Player({ d }: { d: Live }) {
     [Timer, "Session", clock(d.session + elapsed, true)],
   ] as const;
   return (
-    <main className="playing">
-      <div className="stage">
-        <a className="sleeve" href={href} aria-label={"Album · " + d.album}>
-          <img src="/vinyl.png" className="disc" alt="" />
-          <Cover key={d.art} a={d} />
-        </a>
-        <div className="info" key={d.title + d.artist}>
-          <div className="status">
-            <small>
-              <span className="eq">
-                {[0, 1, 2, 3, 4].map((n) => (
-                  <i key={n} />
-                ))}
-              </span>
-              {d.estimated ? "Estimated track" : "Now playing"}
-            </small>
-            {d.visual && (
-              <a
-                href="#/visualizer"
-                aria-label="Open visualizer"
-                title="Visualizer"
-              >
-                <AudioLines />
-              </a>
-            )}
-          </div>
+    <main className={"playing layout-" + layout}>
+      <div className="stage" ref={stage}>
+        {fields.artwork && (
+          <a className="sleeve" href={href} aria-label={"Album · " + d.album}>
+            <img src="/vinyl.png" className="disc" alt="" />
+            <Cover key={d.art} a={d} />
+          </a>
+        )}
+        <div className="info" ref={info} key={d.title + d.artist}>
+          {fields.extra && (
+            <div className="status">
+              <small>
+                <span className="eq">
+                  {[0, 1, 2, 3, 4].map((n) => (
+                    <i key={n} />
+                  ))}
+                </span>
+                {d.estimated ? "Estimated track" : "Now playing"}
+              </small>
+              {d.visual && (
+                <a
+                  href="#/visualizer"
+                  aria-label="Open visualizer"
+                  title="Visualizer"
+                >
+                  <AudioLines />
+                </a>
+              )}
+            </div>
+          )}
           <div>
             <h1
               className={
@@ -412,11 +532,11 @@ function Player({ d }: { d: Live }) {
                 {d.album || "Unknown album"}
                 {href && <ArrowUpRight />}
               </a>
-              {!!d.year && <span>{d.year}</span>}
-              {d.genre && <span>{d.genre}</span>}
+              {fields.extra && !!d.year && <span>{d.year}</span>}
+              {fields.extra && d.genre && <span>{d.genre}</span>}
             </div>
           </div>
-          <Progress d={d} elapsed={elapsed} />
+          <Progress d={d} elapsed={elapsed} showRemaining={fields.extra} />
           <div className="next">
             <CornerDownRight />
             <small>
@@ -435,30 +555,32 @@ function Player({ d }: { d: Live }) {
           Data provided by Discogs.
         </a>
       ) : null}
-      <footer>
-        {metrics.map(([Icon, label, value]) => (
-          <div key={label}>
-            <Icon />
-            <div>
-              <small>{label}</small>
-              <strong
-                title={
-                  label === "Speed" && d.conflicts?.includes("rpm")
-                    ? "Matching releases disagree on playback speed"
-                    : automatic &&
-                        (label === "Side" ||
-                          label === "Track" ||
-                          label === "Speed")
-                      ? "Estimated from matching vinyl releases"
-                      : undefined
-                }
-              >
-                {value}
-              </strong>
+      {fields.footer && (
+        <footer>
+          {metrics.map(([Icon, label, value]) => (
+            <div key={label}>
+              <Icon />
+              <div>
+                <small>{label}</small>
+                <strong
+                  title={
+                    label === "Speed" && d.conflicts?.includes("rpm")
+                      ? "Matching releases disagree on playback speed"
+                      : automatic &&
+                          (label === "Side" ||
+                            label === "Track" ||
+                            label === "Speed")
+                        ? "Estimated from matching vinyl releases"
+                        : undefined
+                  }
+                >
+                  {value}
+                </strong>
+              </div>
             </div>
-          </div>
-        ))}
-      </footer>
+          ))}
+        </footer>
+      )}
     </main>
   );
 }

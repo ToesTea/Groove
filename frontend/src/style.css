@@ -1022,3 +1022,286 @@ dd {
 .wave svg {
   overflow: hidden;
 }
+
+/* Now Playing is a viewport-sized instrument panel. Other routes still scroll. */
+.player-layout-select {
+  border: var(--rule);
+  border-radius: 4px;
+  padding: 5px 6px;
+  min-width: 0;
+  font: 500 11px/1.3 var(--mono);
+}
+.shell:has(.player-layout-select) .tools {
+  gap: clamp(5px, 1vw, 20px);
+}
+.player-screen {
+  width: min(94%, 1800px);
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  --header: clamp(48px, 9dvh, 108px);
+}
+body:has(.player-screen) {
+  min-width: 0;
+}
+.player-screen > header {
+  flex: 0 0 var(--header);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.player-screen .playing {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+.player-screen .stage {
+  --stacked-player: 0;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.88fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(8px, 3vw, 56px);
+  padding: clamp(4px, 2dvh, 28px) 2.2%;
+  container-type: size;
+}
+.player-screen .sleeve {
+  width: min(79%, 86cqh);
+  margin: 0;
+  justify-self: start;
+}
+.player-screen .info {
+  --fit: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  gap: calc(clamp(5px, 2.5cqh, 34px) * var(--fit));
+  align-self: center;
+}
+.player-screen .info h1 {
+  margin-left: 0;
+  font-size: calc(clamp(24px, min(6.7vw, 13cqh), 112px) * var(--fit));
+}
+.player-screen .info h1.medium {
+  font-size: calc(clamp(22px, min(4.9vw, 10cqh), 84px) * var(--fit));
+}
+.player-screen .info h1.long {
+  font-size: calc(clamp(19px, min(3.6vw, 8cqh), 64px) * var(--fit));
+}
+.player-screen .info h2 {
+  font-size: calc(clamp(15px, min(2.5vw, 6cqh), 45px) * var(--fit));
+  margin-top: calc(clamp(3px, 1.5cqh, 18px) * var(--fit));
+}
+.player-screen .metadata {
+  gap: calc(3px * var(--fit)) 0;
+  margin-top: calc(clamp(3px, 1.6cqh, 21px) * var(--fit));
+  font-size: calc(clamp(11px, min(1.3vw, 4.5cqh), 23px) * var(--fit));
+}
+.player-screen .metadata a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.player-screen .metadata a svg {
+  flex: 0 0 auto;
+}
+.player-screen .status small {
+  font-size: calc(clamp(9px, 1vw, 16px) * var(--fit));
+  gap: calc(8px * var(--fit));
+}
+.player-screen .status a {
+  padding: calc(3px * var(--fit));
+}
+.player-screen .status svg,
+.player-screen .eq {
+  height: calc(clamp(12px, 3.8cqh, 24px) * var(--fit));
+}
+.player-screen .status svg {
+  width: auto;
+}
+.player-screen .progress {
+  margin: 0;
+}
+.player-screen .wave {
+  margin: 0 0 calc(clamp(4px, 1.5cqh, 14px) * var(--fit));
+}
+.player-screen .wave svg {
+  display: block;
+  height: calc(clamp(22px, 11cqh, 82px) * var(--fit));
+}
+.player-screen .times {
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-size: calc(clamp(11px, min(1.2vw, 4.5cqh), 21px) * var(--fit));
+}
+.player-screen .next {
+  gap: calc(7px * var(--fit));
+  min-width: 0;
+  font-size: calc(clamp(12px, min(1.5vw, 4.8cqh), 26px) * var(--fit));
+}
+.player-screen .next small {
+  font-size: calc(clamp(9px, 0.95vw, 15px) * var(--fit));
+}
+.player-screen .next svg {
+  width: calc(17px * var(--fit));
+  height: calc(17px * var(--fit));
+}
+.player-screen .next span {
+  min-width: 0;
+  margin-left: 0;
+}
+.player-screen .vinyl-source {
+  flex: 0 0 auto;
+  margin: 0 2.2% clamp(3px, 0.8dvh, 8px);
+  font-size: clamp(9px, 1.5dvh, 11px);
+}
+.player-screen footer {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(4px, 1vw, 24px);
+  padding: clamp(6px, 2.3dvh, 30px) 2.2%;
+}
+.player-screen footer > div {
+  min-width: 0;
+  gap: clamp(4px, 0.9vw, 18px);
+}
+.player-screen footer > div:last-child {
+  grid-column: auto;
+}
+.player-screen footer svg {
+  width: clamp(18px, 2vw, 36px);
+  flex: 0 0 auto;
+}
+.player-screen footer small {
+  font-size: clamp(9px, min(1vw, 2.5dvh), 15px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.player-screen footer strong {
+  font-size: clamp(12px, min(1.8vw, 3.6dvh), 32px);
+  margin-top: clamp(2px, 0.6dvh, 7px);
+  white-space: normal;
+}
+.player-screen .layout-minimal .stage {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  justify-items: center;
+}
+.player-screen .layout-minimal .info {
+  width: min(100%, 980px);
+  text-align: center;
+  gap: calc(clamp(8px, 4cqh, 52px) * var(--fit));
+}
+.player-screen .layout-minimal .metadata,
+.player-screen .layout-minimal .next,
+.player-screen .layout-minimal .times {
+  justify-content: center;
+}
+.player-screen .layout-minimal .wave svg {
+  height: calc(clamp(30px, 15cqh, 120px) * var(--fit));
+}
+@media (max-width: 1050px) {
+  .player-screen footer svg {
+    display: none;
+  }
+  .player-screen > header {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 12px;
+  }
+  .player-screen nav {
+    justify-content: center;
+    gap: clamp(6px, 1.5vw, 16px);
+  }
+}
+@media (max-width: 760px) {
+  .player-screen {
+    --header: clamp(70px, 11dvh, 94px);
+  }
+  .player-screen > header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) 30px;
+    column-gap: 6px;
+  }
+  .player-screen nav {
+    justify-content: space-between;
+  }
+  .player-screen nav a {
+    font-size: clamp(11px, 3.3vw, 15px);
+  }
+  .player-screen .brand {
+    font-size: clamp(17px, 5vw, 21px);
+    gap: 4px;
+  }
+  .player-screen .tools {
+    gap: 6px;
+  }
+  .player-screen .tools svg {
+    width: 18px;
+    height: 18px;
+  }
+  .player-screen .stage {
+    padding-inline: 0;
+    gap: clamp(4px, 1.6dvh, 16px);
+  }
+  .player-screen footer {
+    padding-inline: 0;
+  }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .player-screen .playing:not(.layout-minimal) .stage {
+    --stacked-player: 1;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .player-screen .sleeve {
+    width: auto;
+    height: min(100%, 72vw, 50cqh);
+    aspect-ratio: 1;
+    justify-self: center;
+    margin-right: 12%;
+  }
+  .player-screen .info h1 {
+    font-size: calc(clamp(24px, min(11vw, 10cqh), 70px) * var(--fit));
+  }
+  .player-screen .info h1.medium {
+    font-size: calc(clamp(22px, min(8.5vw, 8cqh), 55px) * var(--fit));
+  }
+  .player-screen .info h1.long {
+    font-size: calc(clamp(18px, min(6.5vw, 6.7cqh), 42px) * var(--fit));
+  }
+  .player-screen .info h2 {
+    font-size: calc(clamp(15px, min(6vw, 5cqh), 32px) * var(--fit));
+  }
+  .player-screen .metadata {
+    font-size: calc(clamp(11px, 3.6vw, 18px) * var(--fit));
+  }
+  .player-screen .next {
+    font-size: calc(clamp(12px, 3.8vw, 20px) * var(--fit));
+  }
+}
+@media (max-width: 560px) {
+  .player-screen footer {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px 10px;
+  }
+  .player-screen footer > div:last-child {
+    grid-column: 2 / -1;
+  }
+}
+@media (max-width: 340px) {
+  .player-screen .tools {
+    gap: 4px;
+  }
+  .player-screen .demo {
+    gap: 3px;
+    font-size: 8px;
+  }
+  .player-screen .player-layout-select {
+    font-size: 10px;
+    padding-inline: 3px;
+  }
+  .player-screen .tools svg {
+    width: 16px;
+  }
+}

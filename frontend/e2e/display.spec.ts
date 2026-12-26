@@ -115,3 +115,124 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await expect(page.getByPlaceholder("Find records or tracks")).toBeVisible();
   });
 }
+
+for (const [width, height] of [
+  [320, 568],
+  [375, 667],
+  [390, 844],
+  [430, 932],
+  [768, 1024],
+  [844, 390],
+  [800, 480],
+  [1280, 720],
+  [1440, 900],
+  [1920, 1080],
+]) {
+  test(`all player layouts fit ${width} x ${height} and persist`, async ({
+    page,
+  }) => {
+    const live = {
+      state: "playing",
+      demo: false,
+      mono: false,
+      visual: true,
+      runout: false,
+      alerts: ["5", "1"],
+      revision: 1,
+      session: 98,
+      position: 56,
+      duration: 245,
+      title:
+        "A very long track title that wraps naturally across multiple lines",
+      artist: "A somewhat longer artist name & another artist",
+      album:
+        "An album title with an extended edition and another long description",
+      genre: "Alternative Rock / Shoegaze",
+      year: 2020,
+      art: "",
+      record_id: null,
+      side: "A",
+      index: 2,
+      count: 6,
+      rpm: 33,
+      flip: 500,
+      next: "Another song with a fairly long title",
+      estimated: false,
+      wave: Array.from({ length: 150 }, (_, i) => i % 32),
+      discogs_ids: [123],
+    };
+    await page.route("**/api/live", (route) => route.fulfill({ json: live }));
+    await page.routeWebSocket("**/api/ws", () => {});
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    const chooser = page.getByLabel("Player layout");
+    await expect(chooser).toHaveValue("full");
+    await expect(page.getByRole("heading", { name: live.title })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    for (const layout of ["full", "standard", "minimal"]) {
+      await chooser.selectOption(layout);
+      await expect(page.locator(".playing")).toHaveClass(
+        `playing layout-${layout}`,
+      );
+      await expect(page.locator(".playing footer")).toHaveCount(
+        layout === "full" ? 1 : 0,
+      );
+      await expect(page.locator(".sleeve")).toHaveCount(
+        layout === "minimal" ? 0 : 1,
+      );
+      await expect(page.locator(".status")).toHaveCount(
+        layout === "minimal" ? 0 : 1,
+      );
+      await expect(page.locator(".metadata span")).toHaveCount(
+        layout === "minimal" ? 0 : 2,
+      );
+      await expect(page.locator(".times > span")).toHaveCount(
+        layout === "minimal" ? 1 : 2,
+      );
+      await expect(page.getByText(live.next, { exact: true })).toBeVisible();
+      await expect(page.getByRole("progressbar")).toBeVisible();
+      await expect(page.getByText("Data provided by Discogs.")).toBeVisible();
+      await expect
+        .poll(
+          async () =>
+            page.evaluate(() => {
+              const root = document.documentElement;
+              const elements = Array.from(
+                document.querySelectorAll(
+                  "header, header nav a, header .tools, .playing .sleeve, .playing .disc, .playing .info, .playing footer, .playing .vinyl-source",
+                ),
+              );
+              return {
+                fits:
+                  root.scrollWidth <= innerWidth + 1 &&
+                  root.scrollHeight <= innerHeight + 1,
+                outside: elements
+                  .filter((el) => {
+                    const r = el.getBoundingClientRect();
+                    return (
+                      r.x < -1 ||
+                      r.y < -1 ||
+                      r.right > innerWidth + 1 ||
+                      r.bottom > innerHeight + 1
+                    );
+                  })
+                  .map((el) => el.className || el.tagName),
+              };
+            }),
+          { message: `${layout} should fit ${width} x ${height}` },
+        )
+        .toEqual({ fits: true, outside: [] });
+    }
+    await page.reload();
+    await expect(chooser).toHaveValue("minimal");
+    await expect(page.locator(".playing")).toHaveClass(
+      "playing layout-minimal",
+    );
+    await page.getByRole("link", { name: "Collection" }).click();
+    await expect(page.locator(".player-screen")).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "Collection" }),
+    ).toBeVisible();
+  });
+}
