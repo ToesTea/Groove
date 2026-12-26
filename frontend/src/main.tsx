@@ -118,7 +118,7 @@ function App() {
     };
   }, []);
   useEffect(() => {
-    document.title = "GROOVE — " + (links[paths.indexOf(group)] || group);
+    document.title = "GROVVE — " + (links[paths.indexOf(group)] || group);
   }, [group]);
   useEffect(() => {
     if (message) {
@@ -153,7 +153,7 @@ function App() {
       notify(msg);
       if ("Notification" in window && Notification.permission === "granted") {
         try {
-          new Notification("GROOVE", { body: msg });
+          new Notification("GROVVE", { body: msg });
         } catch {
           /* in-page message remains */
         }
@@ -178,7 +178,7 @@ function App() {
       <header>
         <a className="brand" href="#/">
           <img src="/mark.svg" alt="" />
-          GROOVE
+          GROVVE
         </a>
         <nav>
           {links.map((name, i) => (
@@ -363,7 +363,7 @@ function Progress({
             })}
           </svg>
         ) : (
-          <LiveWave wave={d.wave} />
+          <LiveWave wave={d.wave} end={d.wave_end} />
         )}
         <div className="timeRail">
           <span
@@ -452,7 +452,10 @@ function Player({
   playSpotify?: (id: string) => void;
 }) {
   const elapsed = Math.max(0, (useTime(250) - d.received) / 1000);
-  const href = d.record_id ? "#/record/" + d.record_id : undefined;
+  const href =
+    d.record_id && !d.collection_removed
+      ? "#/record/" + d.record_id
+      : undefined;
   if (d.discogs_expires && Date.now() >= d.discogs_expires * 1000) {
     d = {
       ...d,
@@ -538,16 +541,13 @@ function Player({
   ]);
   const automatic = d.vinyl_confidence === "estimated";
   const metrics = [
-    [Disc3, d.layout_reference ? "Ref. side" : "Side", d.side || "-"],
+    [Disc3, "Side", d.side ? (d.layout_reference ? "~" : "") + d.side : "-"],
     [
       ListMusic,
-      d.layout_reference
-        ? "Ref. track"
-        : d.order_source === "digital"
-          ? "Album track"
-          : "Track",
+      d.order_source === "digital" ? "Album track" : "Track",
       d.index ? (
         <>
+          {d.layout_reference ? "~" : ""}
           {pad(d.index)} <span className="dim">/ {pad(d.count)}</span>
         </>
       ) : (
@@ -568,11 +568,9 @@ function Player({
     ],
     [
       RefreshCw,
-      d.layout_reference
-        ? "Ref. flip in"
-        : d.side && d.flip != null && !d.next && d.side === "B"
-          ? "Side ends"
-          : "Flip in",
+      d.side && d.flip != null && !d.next && d.side === "B"
+        ? "Side ends"
+        : "Flip in",
       d.flip != null ? "~" + clock(d.flip - elapsed) : "—",
     ],
     [Timer, "Session", clock(d.session + elapsed, true)],
@@ -655,12 +653,14 @@ function Player({
           <Progress d={d} elapsed={elapsed} showRemaining={fields.extra} />
           <div className="next">
             <CornerDownRight />
-            <small>
-              {d.layout_reference
-                ? "Next on reference"
-                : d.order_source === "digital"
-                  ? "Next on album"
-                  : "Up next"}
+            <small
+              title={
+                d.layout_reference
+                  ? "Estimated next track; pressing unconfirmed"
+                  : undefined
+              }
+            >
+              {d.order_source === "digital" ? "Next on album" : "Up next"}
             </small>
             <span>
               <SpotifyLink
@@ -693,8 +693,11 @@ function Player({
                   title={
                     label === "Speed" && d.conflicts?.includes("rpm")
                       ? "Matching releases disagree on playback speed"
-                      : d.layout_reference && label.startsWith("Ref.")
-                        ? "Reference layout from matching catalogue releases; your pressing is unconfirmed"
+                      : d.layout_reference &&
+                          ["Side", "Track", "Flip in", "Side ends"].includes(
+                            label,
+                          )
+                        ? "Estimated from matching vinyl releases; pressing unconfirmed"
                         : automatic &&
                             (label === "Side" ||
                               label === "Track" ||

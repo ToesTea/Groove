@@ -40,6 +40,8 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       flip: 300,
       next: "Next track",
       estimated: false,
+      vinyl_confidence: "estimated",
+      layout_reference: true,
       wave: first,
     };
     await page.route("**/api/live", (route) => route.fulfill({ json: live }));
@@ -55,6 +57,10 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       page.getByText("Playback details", { exact: true }),
     ).toHaveCount(0);
     await expect(page.getByText("Next track", { exact: true })).toBeVisible();
+    await expect(page).toHaveTitle("GROVVE — Now Playing");
+    await expect(page.locator(".brand")).toHaveText("GROVVE");
+    await expect(page.getByText("Up next", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Ref\. |Next on reference/)).toHaveCount(0);
     await expect(page.locator(".times")).toContainText("03:20");
     await expect(page.getByLabel("Player layout")).toHaveValue("standard");
     await page.getByLabel("Player layout").selectOption("full");

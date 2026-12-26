@@ -153,6 +153,7 @@ class Playback:
         self.device = Device()
         self.last_seen = 0
         self.wave = []
+        self.wave_end = None
         self.state = "offline"
         self.current = None
         self.record = None
@@ -377,6 +378,7 @@ class Playback:
         self.last_seen = now
         self.device = e.status
         self.wave = e.wave if self.config.visual and self.config.public else []
+        self.wave_end = e.wave_end if self.wave else None
         if e.result:
             self.last_result = e.result
             log = get(db, "log", {"entries": []})["entries"]
@@ -567,7 +569,9 @@ class Playback:
             data.update(
                 **p.track,
                 wave=self.wave if data["visual"] else [],
+                wave_end=self.wave_end if data["visual"] and self.wave else None,
                 record_id=p.record_id,
+                collection_removed=p.record_id in get(db, "collection_hidden", []),
                 estimated=p.confidence == "predicted",
                 session=now - self.since,
                 position=min(pos, p.track["duration"] or 14400),

@@ -158,7 +158,7 @@ def test_lp_timing_and_levels(admin):
     record = json.loads(Path("ops/koi-no-yokan.json").read_text())
     assert admin.post("/api/admin/records", json=record).is_success
     config(admin, visual=True)
-    wave = [1, 8, 24, 5]
+    wave = [1, 8, 24, 5] * 80
     response = admin.post(
         "/api/pi/update",
         headers={"Authorization": "Bearer " + TOKEN},
@@ -168,6 +168,7 @@ def test_lp_timing_and_levels(admin):
             seq=1,
             status={},
             wave=wave,
+            wave_end=320,
             result="match",
             match=dict(title="Romantic Dreams", artist="Deftones", position=60),
         ),
@@ -175,8 +176,10 @@ def test_lp_timing_and_levels(admin):
     assert response.is_success
     live = admin.get("/api/live").json()
     assert live["wave"] == wave
+    assert live["wave_end"] == 320
     assert (live["side"], live["index"], live["count"], live["rpm"]) == ("A", 2, 6, 33)
     assert live["duration"] == 278
     assert abs(live["flip"] - (218 + 248 + 211 + 299 + 271)) < 2
     config(admin, public=False)
     assert "wave" not in admin.get("/api/live").json()
+    assert "wave_end" not in admin.get("/api/live").json()

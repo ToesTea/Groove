@@ -99,7 +99,8 @@ class Agent:
         self.last_attempt = -100
         self.cooldown = 0
         self.change_cooldown = 0
-        self.wave = deque(maxlen=150)
+        self.wave = deque(maxlen=320)
+        self.wave_end = 0
 
     def cancel_upload(self):
         # Retain the task until it is actually finished: cancellation is
@@ -198,6 +199,7 @@ class Agent:
         event = dict(
             boot=self.boot,
             wave=list(self.wave) if self.cfg.get("visual") else [],
+            wave_end=self.wave_end if self.cfg.get("visual") else None,
             seq=self.seq,
             state=self.state,
             result=self.result,
@@ -300,6 +302,7 @@ class Agent:
                 self.music_gap_since = None
             if cfg["visual"]:
                 self.wave.extend(dsp.levels)
+                self.wave_end += len(dsp.levels)
         prev = self.state
         change_due = dsp.changed and now >= self.change_cooldown
         if not cfg["recognize"] or dsp.interrupted or dsp.runout:

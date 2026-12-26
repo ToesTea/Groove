@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { spotifyHref } from "./spotify";
 import { ArrowLeft, LayoutGrid, List, Search } from "lucide-react";
 import {
   clock,
@@ -235,7 +236,22 @@ export function Details({ id, rev }: { id: number; rev: number }) {
                 .map((t, i) => (
                   <div className="track" key={i}>
                     <small>{pad(i + 1)}</small>
-                    <span>{t.title}</span>
+                    <span>
+                      <a
+                        className="spotify-link"
+                        href={spotifyHref(
+                          "tracks",
+                          t.spotify_id,
+                          t.title,
+                          a.artist,
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open on Spotify"
+                      >
+                        {t.title}
+                      </a>
+                    </span>
                     <code>{t.duration ? clock(t.duration) : "—"}</code>
                   </div>
                 ))}
@@ -275,7 +291,15 @@ export function History({ rev }: { rev: number }) {
             </small>
           )}
           <a
-            href={p.record_id ? "#/record/" + p.record_id : undefined}
+            href={
+              p.collection_id === undefined
+                ? p.record_id
+                  ? "#/record/" + p.record_id
+                  : undefined
+                : p.collection_id
+                  ? "#/record/" + p.collection_id
+                  : undefined
+            }
             className="event"
           >
             <code>

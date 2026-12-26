@@ -1,5 +1,10 @@
 import { useState, useEffect } from "react";
-export type Track = { side: string; title: string; duration: number };
+export type Track = {
+  side: string;
+  title: string;
+  duration: number;
+  spotify_id?: string;
+};
 export type Album = {
   id: number;
   album: string;
@@ -43,6 +48,8 @@ export type Play = {
 export type Frame = { bands: number[]; level: number };
 export type Live = {
   wave?: number[];
+  wave_end?: number | null;
+  collection_removed?: boolean;
   state: string;
   demo: boolean;
   mono: boolean;

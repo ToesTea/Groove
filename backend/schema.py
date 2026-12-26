@@ -105,7 +105,8 @@ class Device(Model):
 
 
 class Event(Model):
-    wave: list[Annotated[int, Field(ge=0, le=31)]] = Field(default_factory=list, max_length=150)
+    wave: list[Annotated[int, Field(ge=0, le=31)]] = Field(default_factory=list, max_length=320)
+    wave_end: int | None = Field(default=None, ge=0, le=9007199254740991)
     state: Literal[
         "idle", "recognizing", "unknown", "unavailable", "muted", "playing", "runout", "no_input"
     ]
@@ -145,3 +146,7 @@ class Maintenance(Model):
 
 class Login(Model):
     password: str = Field(min_length=1, max_length=256)
+
+
+class CollectionVisibility(Model):
+    hidden: bool

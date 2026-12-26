@@ -701,6 +701,48 @@ function Corrections({ run, records }: Panel) {
     </>
   );
 }
+function CollectionManager({ run }: { run: Run }) {
+  const [entries, setEntries] = useState<Values[]>([]);
+  const refresh = async () => setEntries(await api("admin/collection"));
+  useEffect(() => {
+    void run(refresh);
+  }, []);
+  return (
+    <>
+      <h2>Collection</h2>
+      <p className="dim">
+        Remove albums from the public collection without deleting listening
+        history or pressing information.
+      </p>
+      {!entries.length && <p>No collection entries.</p>}
+      {entries.map((a) => (
+        <div className="row" key={a.id}>
+          <span>
+            {a.artist} — {a.album}
+            {a.hidden ? " (removed)" : ""}
+          </span>
+          <button
+            className="btn"
+            aria-label={`${a.hidden ? "Restore" : "Remove"} ${a.album}`}
+            onClick={() =>
+              run(
+                async () => {
+                  await api("admin/collection/" + a.id, "PUT", {
+                    hidden: !a.hidden,
+                  });
+                  await refresh();
+                },
+                a.hidden ? "Album restored" : "Album removed from collection",
+              )
+            }
+          >
+            {a.hidden ? "Restore" : "Remove"}
+          </button>
+        </div>
+      ))}
+    </>
+  );
+}
 export default function Admin() {
   const [tab, pick] = useState("Device"),
     [status, set] = useState<Values>(),
@@ -762,19 +804,21 @@ export default function Admin() {
       ) : (
         <div className="panel">
           <div className="row">
-            {["Device", "Records", "History", "Maintenance"].map((t) => (
-              <button
-                className="btn"
-                aria-pressed={t === tab}
-                key={t}
-                onClick={() => {
-                  pick(t);
-                  notify("");
-                }}
-              >
-                {t}
-              </button>
-            ))}
+            {["Device", "Records", "Collection", "History", "Maintenance"].map(
+              (t) => (
+                <button
+                  className="btn"
+                  aria-pressed={t === tab}
+                  key={t}
+                  onClick={() => {
+                    pick(t);
+                    notify("");
+                  }}
+                >
+                  {t}
+                </button>
+              ),
+            )}
             <a className="btn" href="/api/admin/backup">
               Download backup
             </a>
@@ -795,6 +839,8 @@ export default function Admin() {
               <Device {...panel} status={status} />
             ) : tab === "Records" ? (
               <Library {...panel} />
+            ) : tab === "Collection" ? (
+              <CollectionManager run={run} />
             ) : tab === "Maintenance" ? (
               <Care {...panel} />
             ) : (

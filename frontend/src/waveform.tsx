@@ -1,24 +1,35 @@
 import { useEffect, useRef } from "react";
-import { samples, WaveBuffer, wavePath } from "./wave";
+import { samples, WaveBuffer, wavePath, WAVE_SIZE } from "./wave";
 
 // The Pi sends snapshots about every second; Netlify polls every six seconds.
 // Keep enough measured samples queued to cover those intervals plus jitter.
 const reserve = import.meta.env.VITE_NETLIFY === "true" ? 128 : 32;
 
-export function LiveWave({ wave }: { wave?: number[] }) {
+export function LiveWave({
+  wave,
+  end,
+}: {
+  wave?: number[];
+  end?: number | null;
+}) {
   const group = useRef<SVGGElement>(null);
   const path = useRef<SVGPathElement>(null);
   const buffer = useRef(new WaveBuffer(reserve));
   const latest = useRef<number[]>([]);
+  const latestEnd = useRef<number | undefined>(undefined);
   const key = samples(wave).join(",");
 
   useEffect(() => {
     latest.current = key ? key.split(",").map(Number) : [];
-    buffer.current.ingest(latest.current);
+    latestEnd.current = typeof end === "number" ? end : undefined;
+    buffer.current.ingest(latest.current, latestEnd.current);
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      path.current!.setAttribute("d", wavePath(latest.current));
+      path.current!.setAttribute(
+        "d",
+        wavePath(latest.current.slice(-WAVE_SIZE)),
+      );
     }
-  }, [key]);
+  }, [key, end]);
 
   useEffect(() => {
     const g = group.current!,
@@ -38,11 +49,11 @@ export function LiveWave({ wave }: { wave?: number[] }) {
     const change = () => {
       cancelAnimationFrame(frame);
       if (media.matches) {
-        p.setAttribute("d", wavePath(latest.current));
+        p.setAttribute("d", wavePath(latest.current.slice(-WAVE_SIZE)));
         g.setAttribute("transform", "translate(0 0)");
       } else {
         buffer.current = new WaveBuffer(reserve);
-        buffer.current.ingest(latest.current);
+        buffer.current.ingest(latest.current, latestEnd.current);
         frame = requestAnimationFrame(draw);
       }
     };

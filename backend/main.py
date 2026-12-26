@@ -11,7 +11,14 @@ from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    Query,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -37,7 +44,7 @@ from .db import (
 )
 from .db import Image as Art
 from .playback import Playback
-from .schema import Config, Correction, Event, Frame, Maintenance, RecordInput
+from .schema import CollectionVisibility, Config, Correction, Event, Frame, Maintenance, RecordInput
 
 player = Playback()
 listeners = set()
@@ -402,7 +409,7 @@ async def telemetry(f: Frame):
 @app.get("/api/records")
 def records():
     with Session() as db:
-        return library.records(db)
+        return collection_links(library.records(db))
 
 
 @app.get("/api/records/{id}")
@@ -410,20 +417,50 @@ def record(id: int):
     with Session() as db:
         for a in library.records(db):
             if a["id"] == id:
-                return a
+                return collection_links([a])[0]
     raise HTTPException(404, "Record not found")
+
+
+def collection_links(entries):
+    # Use already verified catalogue IDs; no public request triggers network I/O.
+    if not spotify.client_id():
+        return entries
+    now = time.time()
+    for a in entries:
+        tracks = []
+        for t in a["tracks"]:
+            data = {
+                "artist": a["artist"],
+                "album": a["album"],
+                "year": a["year"],
+                "title": t["title"],
+            }
+            match = player.spotify.track_match(data, t["title"], now)
+            tid = (
+                match["id"]
+                if match
+                else player.spotify.cached(a["artist"], t["title"], a["album"], now).get("track")
+            )
+            tracks.append(dict(t, spotify_id=tid) if spotify.valid_id(tid) else t)
+        a["tracks"] = tracks
+    return entries
 
 
 @app.get("/api/history")
 def history(limit: int = Query(100, ge=1, le=5000), offset: int = Query(0, ge=0)):
     with Session() as db:
         index = library.collection_index(db)
-        return [
+        hidden = set(get(db, "collection_hidden", []))
+        rows = [
             library.row(p, index=index)
             for p in db.scalars(
                 library.public().order_by(Play.started.desc()).offset(offset).limit(limit)
             )
         ]
+        for row in rows:
+            if row["collection_id"] in hidden:
+                row["collection_id"] = None
+        return rows
 
 
 @app.get("/api/stats")
@@ -493,6 +530,28 @@ async def configure(body: Config):
 def all_records():
     with Session() as db:
         return library.records(db, True)
+
+
+@app.get("/api/admin/collection")
+def admin_collection():
+    with Session() as db:
+        return library.records(db, include_hidden=True)
+
+
+@app.put("/api/admin/collection/{id}")
+async def change_collection(id: int, body: CollectionVisibility):
+    with Session.begin() as db:
+        if not any(a["id"] == id for a in library.records(db, include_hidden=True)):
+            raise HTTPException(404, "Unknown collection entry")
+        hidden = set(get(db, "collection_hidden", []))
+        if body.hidden:
+            hidden.add(id)
+        else:
+            hidden.discard(id)
+        put(db, "collection_hidden", sorted(hidden))
+    player.revision += 1
+    publish()
+    return {"ok": True}
 
 
 @app.post("/api/admin/records")

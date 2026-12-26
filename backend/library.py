@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, inspect, select
 
-from .db import AlbumMetadata, Play, Record
+from .db import AlbumMetadata, Play, Record, get
 from .metadata_cache import canonical
 
 TZ = ZoneInfo(os.getenv("GROOVE_TZ", "UTC"))
@@ -161,7 +161,7 @@ def public_collection(db, recs, rank):
     return out
 
 
-def records(db, admin=False):
+def records(db, admin=False, include_hidden=False):
     recs = db.scalars(select(Record)).all()
     rank = {
         r.id: i
@@ -170,7 +170,11 @@ def records(db, admin=False):
         )
     }
     if not admin:
-        return public_collection(db, recs, rank)
+        entries = public_collection(db, recs, rank)
+        hidden = set(get(db, "collection_hidden", []))
+        if include_hidden:
+            return [dict(a, hidden=a["id"] in hidden) for a in entries]
+        return [a for a in entries if a["id"] not in hidden]
     query = select(Play)
     totals = query.with_only_columns(
         Play.record_id,
