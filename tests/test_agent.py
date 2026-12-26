@@ -131,3 +131,15 @@ def test_import(monkeypatch):
     monkeypatch.setattr(providers, "musicbrainz", adapter)
     item = asyncio.run(providers.release("abc"))
     assert item["size"] == 7 and item["tracks"][0]["side"] == "B"
+
+
+def test_periodic_noise_still_detected_as_runout():
+    d = Detector(48000, seconds=12)
+    for i in range(64):
+        t = (np.arange(12000) + i * 12000) / 48000
+        # Low-frequency non-musical test signal with a 33 1/3 RPM envelope.
+        hum = 0.1 * np.sin(t * 2 * np.pi * 60)
+        envelope = 0.72 + 0.28 * np.sin(t * 2 * np.pi / 1.8)
+        d.push(hum * envelope, -43, side_end=True, rpm=33)
+    assert periodic(d.envelope, 33)
+    assert not d.music and d.runout

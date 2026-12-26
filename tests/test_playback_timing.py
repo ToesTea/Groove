@@ -205,3 +205,15 @@ def test_late_offset_disproves_estimated_duration_without_new_play(flow):
     d = send(12, "Unlisted", 107)
     assert d["duration"] == 0 and d["position"] == 107
     assert len(history()) == 1
+
+
+def test_recognition_is_visible_immediately_after_flip(flow):
+    p, send = flow
+    send(0, "Two", 195)
+    assert tick(p, 6)["state"] == "flip"
+    assert send(7, state="runout")["state"] == "flip"
+    assert send(8, state="idle")["state"] == "flip"
+    assert send(9, state="playing")["state"] == "flip"
+    assert send(12, state="recognizing")["state"] == "recognizing"
+    assert not p.advice(1012)["side_end"]
+    assert send(14, "Three", 12)["state"] == "playing"

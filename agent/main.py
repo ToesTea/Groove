@@ -23,6 +23,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 
 MIN_ATTEMPT_GAP = 20
 CHANGE_COOLDOWN = 45
+MUSIC_GAP = 8
 PROVIDER_TIMEOUT = 30
 
 
@@ -85,6 +86,7 @@ class Agent:
         self.result = ""
         self.match = None
         self.next_check = 0
+        self.music_gap_since = None
         self.upload = None
         self.discard_upload = False
         self.touch = 0
@@ -126,6 +128,7 @@ class Agent:
         self.retry_at = 0
         self.missed = False
         self.next_check = 0
+        self.music_gap_since = None
         self.deadline = None
 
     def stop(self):
@@ -214,10 +217,21 @@ class Agent:
             self.stop()
         if not cfg["visual"]:
             self.wave.clear()
+        new_boundary = (
+            cfg["side_end"]
+            and cfg["remaining"] is None
+            and not (self.cfg.get("side_end") and self.cfg.get("remaining") is None)
+        )
         self.cfg = cfg
         self.result = ""
         self.match = None
         self.deadline = now + cfg["remaining"] if cfg["remaining"] is not None else None
+        if new_boundary and self.detector:
+            # A completed side is new scheduling evidence, even if a quick
+            # flip or room noise never triggered two seconds of silence.
+            # Allow a fresh window; all retry, consent and budget gates remain.
+            self.next_check = min(self.next_check, now + self.detector.audio.maxlen / 4)
+            log("side_recognition_rearmed")
         if cfg["verify"] and now - self.last_attempt >= MIN_ATTEMPT_GAP:
             self.next_check = min(self.next_check, now + 4)
         if cfg["mic"] and not self.stream:
@@ -257,7 +271,18 @@ class Agent:
         dsp = self.detector
         if x is not None:
             self.last_audio = stamp
+            was_music = dsp.music
             dsp.push(x, cfg["threshold"], cfg["side_end"], cfg["rpm"])
+            if was_music and not dsp.music:
+                self.music_gap_since = now
+            elif dsp.music and self.music_gap_since is not None:
+                if now - self.music_gap_since >= MUSIC_GAP:
+                    # Even when loud room noise prevents the silence gate
+                    # from firing, a sustained loss and return of musical
+                    # evidence warrants a fresh check for an untracked side.
+                    self.next_check = min(self.next_check, now + dsp.audio.maxlen / 4)
+                    log("music_recognition_rearmed")
+                self.music_gap_since = None
             if cfg["visual"]:
                 self.wave.extend(dsp.levels)
         prev = self.state
@@ -272,6 +297,7 @@ class Agent:
                 self.match = self.upload.result()
                 self.result = "match" if self.match else "miss"
                 self.state = "playing" if self.match else "unknown"
+                log("recognition_result", result=self.result)
             except Exception as exc:
                 # Provider libraries raise several transport and decoder exceptions.
                 # Never log payloads, signature data or credentials.
@@ -310,6 +336,7 @@ class Agent:
             signature = self.provider == "shazamio"
             if (signature or token) and self.budget.reserve(cfg["budget"]):
                 self.state = "recognizing"
+                log("recognition_attempt", provider=self.provider)
                 if change_due:
                     self.change_cooldown = now + CHANGE_COOLDOWN
                     if self.missed:

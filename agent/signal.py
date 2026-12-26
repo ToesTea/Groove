@@ -140,8 +140,13 @@ class Detector:
             self.votes.clear()
             self.profiles.clear()
             self.mark_attempt()
-        if self.block % 4 == 0:
-            self.runout = bool(side_end and periodic(self.envelope, rpm))
+        # A timing hint and a periodic envelope are not proof of runout:
+        # the next side can contain equally periodic music. A full music-
+        # gated window supersedes that hint, without waiting another second.
+        if self.music or not side_end:
+            self.runout = False
+        elif self.block % 4 == 0:
+            self.runout = periodic(self.envelope, rpm)
 
     def sample(self):
         if not self.music or len(self.audio) != self.audio.maxlen:

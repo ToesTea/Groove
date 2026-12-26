@@ -435,7 +435,11 @@ class Playback:
             ):
                 self.close(db, now, resumable=True)
                 self.state = e.state
-        elif not self.current and (not self.side_end or now - self.side_end > 60):
+        elif not self.current and (
+            e.state == "recognizing" or not self.side_end or now - self.side_end > 60
+        ):
+            # An actual new provider attempt supersedes the old flip hint.
+            # A stale playing heartbeat alone still cannot do this.
             self.state = "recognizing"
             self.side_end = 0
         self.save(db, now)

@@ -96,3 +96,13 @@ Recognition entries show supplied fields, provider, match and cache status. Atte
 ## Optional Spotify links
 
 See [Spotify setup](spotify.md) for catalog lookup and opt-in playback on your own Spotify account.
+
+## First-track recognition diagnostics
+
+After deploying the listener and web changes, inspect the listener while starting a side during normal listening:
+
+```bash
+journalctl --user -u groove-listener.service --since "10 minutes ago" --no-pager | grep -E 'recognition_(rearmed|attempt|result)|provider_error'
+```
+
+A rearmed event means a known side boundary or a sustained gap in musical evidence shortened the next-check schedule; an attempt means the music gate opened, consent and budget checks passed, and the provider was invoked. Match/miss events distinguish provider results from a gate that never opens, and provider errors distinguish network failure. The listener does not log audio, signatures, track names or tokens in these events. Fresh ShazamIO windows require 12 seconds of acquired samples (AudD 8 seconds); the minimum request interval, throttle and retry limits still apply. Quiet or spectrally unusual music may still fail the existing detector, so check the owner dashboard's input level and recognition configuration if there is no attempt. Do not copy raw audio, secrets or unrelated journal entries.

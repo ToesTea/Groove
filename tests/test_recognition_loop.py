@@ -9,6 +9,7 @@ import pytest
 
 from agent import main
 from agent.shazam import Throttled
+from agent.signal import periodic
 from backend.playback import Playback
 from backend.schema import Config
 from tests.test_pipeline import Card, Stream
@@ -84,7 +85,8 @@ def rig(monkeypatch, tmp_path):
         for _ in range(round(seconds * 4)):
             clock.now += 0.25
             if block is not None and agent.stream and agent.sd.available:
-                agent.stream.options["callback"](block, len(block), None, None)
+                sample = block(clock.now) if callable(block) else block
+                agent.stream.options["callback"](sample, len(sample), None, None)
             await agent.step(cloud, None)
             await asyncio.sleep(0)
 
@@ -282,5 +284,91 @@ def test_device_loss_and_recovery(rig, monkeypatch):
         assert rig.agent.stream is not None
         assert len(rig.calls) == 2
         assert rig.agent.state == "playing"
+
+    asyncio.run(flow())
+
+
+def test_first_track_after_side_end_without_two_seconds_of_silence(rig):
+    async def flow():
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(60)
+        assert len(rig.calls) == 1
+        # A quick transition or room noise can prevent the silence/spectral
+        # change gates from resetting the old 160-second verification interval.
+        rig.cloud.cfg["side_end"] = True
+        rig.cloud.cfg["remaining"] = None
+        await rig.drive(1, SILENCE)
+        start = rig.clock.now
+        await rig.drive(18, TONE_A)
+        assert len(rig.calls) == 2, rig.calls
+        assert rig.calls[-1] - start <= 17
+        # Repeated side-end advice is not a request on every heartbeat.
+        await rig.drive(35, TONE_A)
+        assert len(rig.calls) == 2
+
+    asyncio.run(flow())
+
+
+def test_new_music_not_blocked_by_periodic_runout_hint(rig):
+    async def flow():
+        # A synthetic tonal signal with a 1.8 s amplitude cycle has the same
+        # periodic envelope as a 33 1/3 RPM runout. It is not a recording.
+        def patterned(now):
+            t = now + np.arange(len(TONE_A)) / 48000
+            envelope = 0.72 + 0.28 * np.sin(t * 2 * np.pi / 1.8)
+            return TONE_A * envelope[:, None]
+
+        rig.cloud.cfg["side_end"] = True
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(12, SILENCE)
+        assert not rig.calls
+        start = rig.clock.now
+        await rig.drive(14, patterned)
+        assert len(rig.calls) == 1, rig.calls
+        assert rig.calls[0] - start <= 12
+        assert periodic(rig.agent.detector.envelope, 33)
+        assert rig.agent.state == "playing"
+
+    asyncio.run(flow())
+
+
+def test_side_end_rearm_respects_provider_retry(rig):
+    async def flow():
+        rig.outcomes.append(TimeoutError())
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(13)
+        assert len(rig.calls) == 1
+        rig.cloud.cfg["side_end"] = True
+        rig.cloud.cfg["remaining"] = None
+        await rig.drive(29)
+        assert len(rig.calls) == 1
+        await rig.drive(2)
+        assert len(rig.calls) == 2
+        assert rig.calls[1] - rig.calls[0] >= 30
+
+    asyncio.run(flow())
+
+
+def test_first_track_after_noisy_flip_without_side_metadata(rig):
+    async def flow():
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(60)
+        assert len(rig.calls) == 1
+        # No known pressing, no side-end hint and no below-threshold silence:
+        # the microphone hears room noise while the record is changed.
+        noise = np.random.default_rng(42).normal(0, 0.1, TONE_A.shape)
+        # A short dip in musical evidence within a song must not rearm.
+        await rig.drive(5, noise)
+        await rig.drive(25, TONE_A)
+        assert len(rig.calls) == 1
+        await rig.drive(16, noise)
+        assert len(rig.calls) == 1
+        assert not rig.agent.detector.music and not rig.agent.detector.interrupted
+        start = rig.clock.now
+        await rig.drive(24, TONE_A)
+        assert len(rig.calls) == 2, rig.calls
+        assert rig.calls[-1] - start <= 20
+        await rig.drive(40, TONE_A)
+        assert len(rig.calls) == 2
 
     asyncio.run(flow())
