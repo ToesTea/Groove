@@ -107,7 +107,8 @@ def test_hidden_sessions(admin, rec):
     assert live["state"] == "private" and "title" not in live
     assert admin.get("/api/history").json() == []
     assert admin.get("/api/stats").json()["songs"] == 0
-    assert admin.get("/api/records").json()[0]["plays"] == 0
+    assert admin.get("/api/records").json() == []
+    assert admin.get("/api/admin/collection").json()[0]["plays"] == 0
     config(admin)
     assert admin.get("/api/history").json() == []
     assert admin.get("/api/admin/history").json()[0]["hidden"]

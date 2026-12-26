@@ -163,7 +163,8 @@ def test_migration_rollback_preserves_library(admin, rec):
     cfg.set_main_option("script_location", str(ROOT / "migrations").replace("%", "%%"))
     try:
         command.downgrade(cfg, "0001")
-        assert admin.get("/api/records").json()[0]["album"] == rec["album"]
+        assert admin.get("/api/records").json() == []
+        assert admin.get("/api/admin/records").json()[0]["album"] == rec["album"]
         assert len(admin.get("/api/history").json()) == 1
     finally:
         migrate()

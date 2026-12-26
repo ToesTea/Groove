@@ -278,23 +278,29 @@ async def enrich_spotify():
     await player.spotify.lookup_album(artist, title, album, data.get("year"), time.time())
     if player.current is not p or not player.config.public or player.state != "playing":
         return
-    if not data.get("record_id") and (
-        not data.get("duration")
-        or not data.get("index")
-        or (data.get("side") and data.get("position_known") and data.get("flip") is None)
-    ):
+    # Even with complete live timing, an unregistered album requires the full
+    # verified tracklist for collection completion. The lookup is cached.
+    if not data.get("record_id"):
         await player.spotify.lookup_tracks(data, time.time())
     if player.current is not p or not player.config.public or player.state != "playing":
         return
     if data.get("next") and not player.spotify.track_match(data, data["next"], time.time()):
         await player.spotify.lookup(artist, data["next"], album, time.time())
     if player.current is p and player.config.public and player.state == "playing":
-        with Session() as db:
+        with Session.begin() as db:
             vinyl_changed = player.vinyl.refresh(player, db, time.time())
+            catalogue, _ = player.spotify.reference_album(p.track, time.time())
+            collection_changed = not player.record and library.verify_transient_completion(
+                db, p.track, catalogue.get("tracks", [])
+            )
             fresh = player.snapshot(db, time.time())
-        if vinyl_changed or any(
-            fresh.get(k) != data.get(k)
-            for k in ("spotify", "duration", "index", "count", "next", "order_source")
+        if (
+            collection_changed
+            or vinyl_changed
+            or any(
+                fresh.get(k) != data.get(k)
+                for k in ("spotify", "duration", "index", "count", "next", "order_source")
+            )
         ):
             player.revision += 1
             publish()
@@ -415,8 +421,11 @@ def records():
 @app.get("/api/records/{id}")
 def record(id: int):
     with Session() as db:
-        for a in library.records(db):
-            if a["id"] == id:
+        # A registered pressing can still be inspected from Now Playing, even
+        # before it qualifies for the completed public collection.
+        for a in library.records(db, include_hidden=True):
+            if a["id"] == id and not a["hidden"] and (a["complete"] or id > 0):
+                del a["hidden"]
                 return collection_links([a])[0]
     raise HTTPException(404, "Record not found")
 
@@ -450,7 +459,7 @@ def collection_links(entries):
 def history(limit: int = Query(100, ge=1, le=5000), offset: int = Query(0, ge=0)):
     with Session() as db:
         index = library.collection_index(db)
-        hidden = set(get(db, "collection_hidden", []))
+        visible = {a["id"] for a in library.records(db)}
         rows = [
             library.row(p, index=index)
             for p in db.scalars(
@@ -458,7 +467,7 @@ def history(limit: int = Query(100, ge=1, le=5000), offset: int = Query(0, ge=0)
             )
         ]
         for row in rows:
-            if row["collection_id"] in hidden:
+            if row["collection_id"] not in visible:
                 row["collection_id"] = None
         return rows
 

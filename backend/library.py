@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, inspect, select
 
-from .db import AlbumMetadata, Play, Record, get
+from .db import AlbumMetadata, Play, Record, get, put
 from .metadata_cache import canonical
 
 TZ = ZoneInfo(os.getenv("GROOVE_TZ", "UTC"))
@@ -68,6 +68,50 @@ def row(p, admin=False, index=None):
     return data
 
 
+def completion(tracks, plays):
+    heard = {canonical(p.track["title"]) for p in plays}
+    expected = [canonical(t["title"]) for t in tracks]
+    matched = len(heard.intersection(expected)) if expected else len(heard)
+    # A repeated name in a catalogue may mean different recordings. Do not
+    # pretend that one recognition establishes both positions.
+    return dict(
+        heard_tracks=matched,
+        total_tracks=len(expected) or None,
+        complete=bool(expected) and matched == len(expected),
+    )
+
+
+def heard_digest(titles):
+    return blake2b(json.dumps(sorted(titles)).encode(), digest_size=16).hexdigest()
+
+
+def verify_transient_completion(db, track, tracks):
+    """Remember that the user's observed titles covered a verified transient album.
+
+    Store only a digest of the local listening evidence, not provider tracklists.
+    A later history correction/hide invalidates it unless the same titles remain.
+    """
+    if not tracks:
+        return False
+    key = album_key(track)
+    if not all(key):
+        return False
+    expected = [canonical(t["title"]) for t in tracks]
+    if len(set(expected)) != len(expected):
+        return False
+    heard = {canonical(p.track["title"]) for p in db.scalars(public()) if album_key(p.track) == key}
+    if heard != set(expected):
+        return False
+    proofs = dict(get(db, "collection_completion", {}))
+    identity = blake2b(json.dumps(key).encode(), digest_size=16).hexdigest()
+    digest = heard_digest(heard)
+    if proofs.get(identity) == digest:
+        return False
+    proofs[identity] = digest
+    put(db, "collection_completion", proofs)
+    return True
+
+
 def public_collection(db, recs, rank):
     index = collection_index(db)
     groups = defaultdict(list)
@@ -85,7 +129,14 @@ def public_collection(db, recs, rank):
         )
 
     out = [
-        dict(id=r.id, **r.public, acquired_rank=rank[r.id], **totals(groups[r.id])) for r in recs
+        dict(
+            id=r.id,
+            **r.public,
+            acquired_rank=rank[r.id],
+            **totals(groups[r.id]),
+            **completion(r.public["tracks"], groups[r.id]),
+        )
+        for r in recs
     ]
     automatic = sorted(
         ((id, plays) for id, plays in groups.items() if id < 0),
@@ -96,6 +147,7 @@ def public_collection(db, recs, rank):
     has_catalog = bool(automatic) and inspect(db.connection()).has_table(
         AlbumMetadata.__tablename__
     )
+    proofs = get(db, "collection_completion", {})
     for rank_offset, (id, plays) in enumerate(automatic):
         first = plays[0].track
         fields = {
@@ -120,6 +172,11 @@ def public_collection(db, recs, rank):
                 song["duration"] = t["duration"]
         cached = db.get(AlbumMetadata, album_key(first)) if has_catalog else None
         catalog = cached.fields.get("tracks", []) if cached else []
+        if not catalog and cached:
+            releases = cached.fields.get("vinyl_mb", {}).get("releases", [])
+            sequences = {tuple(canonical(t["title"]) for t in r["tracks"]) for r in releases}
+            if len(sequences) == 1 and releases:
+                catalog = [dict(t, position=i) for i, t in enumerate(releases[0]["tracks"], 1)]
         # Only use a complete compatible digital catalogue sequence. Missing
         # catalogue information falls back to actual public recognized titles.
         use_catalog = (
@@ -140,6 +197,16 @@ def public_collection(db, recs, rank):
             if use_catalog
             else list(heard.values())
         )
+        progress = completion(tracks if use_catalog else [], plays)
+        if (
+            not catalog
+            and heard
+            and proofs.get(
+                blake2b(json.dumps(album_key(first)).encode(), digest_size=16).hexdigest()
+            )
+            == heard_digest(heard)
+        ):
+            progress.update(complete=True, total_tracks=len(heard))
         out.append(
             dict(
                 id=id,
@@ -156,6 +223,7 @@ def public_collection(db, recs, rank):
                 tracklist_source="catalogue" if use_catalog else "heard",
                 acquired_rank=len(recs) + rank_offset,
                 **totals(plays),
+                **progress,
             )
         )
     return out
@@ -174,7 +242,7 @@ def records(db, admin=False, include_hidden=False):
         hidden = set(get(db, "collection_hidden", []))
         if include_hidden:
             return [dict(a, hidden=a["id"] in hidden) for a in entries]
-        return [a for a in entries if a["id"] not in hidden]
+        return [a for a in entries if a["complete"] and a["id"] not in hidden]
     query = select(Play)
     totals = query.with_only_columns(
         Play.record_id,

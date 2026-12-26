@@ -154,7 +154,7 @@ export function Collection({ rev }: { rev: number }) {
         <p>
           {data.length
             ? "No matching records."
-            : "No records in the collection yet."}
+            : "No fully recognized albums yet."}
         </p>
       )}
       <div className={list ? "list" : "grid"}>

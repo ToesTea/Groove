@@ -711,8 +711,8 @@ function CollectionManager({ run }: { run: Run }) {
     <>
       <h2>Collection</h2>
       <p className="dim">
-        Remove albums from the public collection without deleting listening
-        history or pressing information.
+        Albums appear publicly after all tracks have been recognized. Remove or
+        restore entries without deleting listening history.
       </p>
       {!entries.length && <p>No collection entries.</p>}
       {entries.map((a) => (
@@ -720,6 +720,9 @@ function CollectionManager({ run }: { run: Run }) {
           <span>
             {a.artist} — {a.album}
             {a.hidden ? " (removed)" : ""}
+            {a.total_tracks
+              ? ` · ${a.heard_tracks}/${a.total_tracks} tracks`
+              : ` · ${a.heard_tracks} tracks, tracklist pending`}
           </span>
           <button
             className="btn"
