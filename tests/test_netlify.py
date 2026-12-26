@@ -9,6 +9,7 @@ import pytest
 
 from agent.publish import Publisher
 from agent.shazam import fingerprint, parse_shazam
+from backend.providers import recording_fields
 from backend.schema import Recognition
 
 
@@ -79,13 +80,42 @@ def test_publication():
 
 
 def test_catalog_estimate_requires_a_unique_match():
-    key = ("Song", "Artist", "Album")
+    key = ("artist", "song", "album")
     song = {
         "title": "Song",
         "artist-credit": [{"name": "Artist"}],
         "releases": [{"title": "Album"}],
         "length": 234100,
     }
-    assert Publisher.duration({"recordings": [song]}, key) == 234
-    assert Publisher.duration({"recordings": [song, {**song, "length": 200000}]}, key) == 0
-    assert Publisher.duration({"recordings": [song]}, ("Song", "Artist", "Other")) == 0
+    assert recording_fields({"recordings": [song]}, key) == {"duration": 234}
+    assert recording_fields({"recordings": [song, {**song, "length": 200000}]}, key) == {}
+    assert recording_fields({"recordings": [song]}, ("artist", "song", "other")) == {}
+
+
+def test_catalog_album_fields_require_agreement():
+    key = ("artist", "song", "album")
+    mbid = "a" * 8 + "-aaaa-aaaa-aaaa-" + "a" * 12
+    release = {
+        "title": "Album",
+        "id": mbid,
+        "date": "2020-01-01",
+        "cover-art-archive": {"front": True},
+    }
+    song = {
+        "title": "Song",
+        "artist-credit": [{"name": "Artist"}],
+        "releases": [release],
+        "length": 234000,
+        "genres": [{"name": "Jazz"}],
+    }
+    assert recording_fields({"recordings": [song]}, key) == {
+        "duration": 234,
+        "genre": "Jazz",
+        "year": 2020,
+        "art": f"https://coverartarchive.org/release/{mbid}/front-500",
+    }
+    other = {**release, "id": mbid.replace("a", "b"), "date": "2021"}
+    assert recording_fields({"recordings": [{**song, "releases": [release, other]}]}, key) == {
+        "duration": 234,
+        "genre": "Jazz",
+    }

@@ -40,6 +40,25 @@ class Record(Base):
     private: Mapped[dict] = mapped_column(JSON)
 
 
+class RecordingMetadata(Base):
+    __tablename__ = "recording_metadata"
+    artist: Mapped[str] = mapped_column(String, primary_key=True)
+    title: Mapped[str] = mapped_column(String, primary_key=True)
+    album: Mapped[str] = mapped_column(String, primary_key=True)
+    fields: Mapped[dict] = mapped_column(JSON)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    retry_at: Mapped[float] = mapped_column(Float, default=0)
+
+
+class AlbumMetadata(Base):
+    __tablename__ = "album_metadata"
+    artist: Mapped[str] = mapped_column(String, primary_key=True)
+    album: Mapped[str] = mapped_column(String, primary_key=True)
+    fields: Mapped[dict] = mapped_column(JSON)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    retry_at: Mapped[float] = mapped_column(Float, default=0)
+
+
 class Image(Base):
     __tablename__ = "images"
     id: Mapped[str] = mapped_column(String, primary_key=True)

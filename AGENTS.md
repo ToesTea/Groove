@@ -1,0 +1,3 @@
+# GROVVE
+Read PROGRESS.md and only the selected numbered prompt. Use ARCHITECTURE.md for routing. Work one phase at a time. Search symbols before opening files. Skip dependencies, generated assets, virtual environments, secrets and unrelated logs. Limit command output to relevant lines. No parallel agents or broad rewrites by default.
+Reproduce before fixing. Run focused tests first; never touch production data or send real audio in tests. After two failed attempts at the same approach, report evidence and the smallest missing input. Update PROGRESS.md with changed paths, tests, blockers and next action. Summarize briefly. Do not commit or deploy without permission.

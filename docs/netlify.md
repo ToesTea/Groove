@@ -1,6 +1,6 @@
 # GROOVE on Netlify and Raspberry Pi OS
 
-Netlify serves the public React build, a small Function at `/api/*` and a site-wide Blobs store. The Pi runs SQLite, FastAPI, the local admin build, the microphone agent and an outbound publisher. No router forwarding is needed. The public site polls every eight seconds while visible. A stale playing state expires after 95 seconds. The private dashboard uses WebSockets.
+Netlify serves the public React build, a small Function at `/api/*` and a site-wide Blobs store. The Pi runs SQLite, FastAPI, the local admin build, the microphone agent and an outbound publisher. No router forwarding is needed. The public site polls every six seconds while visible. A stale playing state expires after 95 seconds. The private dashboard uses WebSockets.
 
 ## Deployment
 
@@ -16,8 +16,79 @@ From the PC, keep an SSH session open with `ssh -N -L 127.0.0.1:8125:127.0.0.1:8
 
 On the Pi use `systemctl --user status groove-{listener,web,publish}` to check services. To stop listening immediately run `systemctl --user stop groove-listener` or mute the mic. Use the dashboard to persistently switch capture off. Logs are available via `journalctl --user -u groove-listener -u groove-publish`. Database and backups live under `~/.local/share/groove/db`.
 
-ShazamIO 0.9.0 computes fingerprints in RAM and sends signatures to Shazam. This unofficial service can change or stop working. It has no AudD fallback. The installer uses a 65-second recheck and a 4,000 request monthly local cap. A matched pressing supplies track duration and side data. For missing durations the publisher asks MusicBrainz for the public title, artist and album. It uses an unambiguous match as an estimate. Without a match only elapsed time is shown. Netlify deployments, traffic and compute consume plan credits. Monitor the team's usage.
+ShazamIO 0.9.0 computes fingerprints in RAM and sends signatures to Shazam. This unofficial service can change or stop working. It has no AudD fallback. The installer uses a 65-second recheck and a 4,000 request monthly local cap. The backend caches digital album tracks and durations. Without a verified pressing, track number and Up Next refer to digital album order. Side, RPM, flip and physical predictions require a matching owner record. See the Phase 04.5 checks below. Netlify deployments, traffic and compute consume plan credits. Monitor the team's usage.
 
 ## Verification
 
 Run `node --test frontend/netlify/test.mjs`, `python -m pytest` and `npm --prefix frontend test` with the dependencies installed. The fingerprint test uses generated noise with the network method mocked. It requires agent/fingerprint-requirements.txt. Public deployment does not seed any plays.
+
+## Phase 04.5 checks and update
+
+### Verify before installing
+
+From the repository root in PowerShell, print line-ending independent fingerprints.
+
+```powershell
+$files = 'backend/main.py','backend/albums.py','backend/metadata_cache.py','backend/playback.py','backend/providers.py','backend/schema.py','agent/recognize.py','agent/shazam.py','agent/main.py','agent/publish.py','migrations/versions/0003.py'
+foreach ($file in $files) {
+  $bytes = [Text.Encoding]::UTF8.GetBytes(([IO.File]::ReadAllText((Resolve-Path $file).Path)).Replace("`r`n","`n"))
+  [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','').ToLower() + "  $file"
+}
+```
+
+Run the following on the Pi as the service user. Compare the process working directories with the current symlink and compare the hashes with the PC. A missing file indicates an older or incomplete copy. A matching file alone cannot prove that a process reloaded it. Check the start times too. These checks do not print environment values or open SQLite.
+
+```bash
+readlink -f ~/.local/share/groove/current
+for service in groove-web groove-listener groove-publish; do
+  systemctl --user show "$service" -p Id -p ActiveState -p ExecMainStartTimestamp -p MainPID
+  pid=$(systemctl --user show "$service" -p MainPID --value)
+  [ "$pid" -gt 0 ] || continue
+  readlink -f "/proc/$pid/cwd"
+  (cd "/proc/$pid/cwd" || exit
+   case "$service" in
+     groove-web) files="backend/main.py backend/albums.py backend/metadata_cache.py backend/playback.py backend/providers.py backend/schema.py migrations/versions/0003.py";;
+     groove-listener) files="agent/recognize.py agent/shazam.py agent/main.py";;
+     groove-publish) files="agent/publish.py";;
+   esac
+   for f in $files; do
+     if [ -f "$f" ]; then printf '%s  %s\n' "$(sed 's/\r$//' "$f" | sha256sum | cut -d' ' -f1)" "$f"; else echo "missing $f"; fi
+   done)
+done
+```
+
+During normal public playback compare the two API responses with the browser's Network panel. Change the site if using a different deployment. Allow a publishing and polling interval. The local dashboard uses /api/ws and the hosted frontend polls /api/live.
+
+```bash
+for origin in http://127.0.0.1:8125 https://grovve.netlify.app; do
+  echo "$origin"
+  curl -fsS --max-time 10 "$origin/api/live" | python3 -c 'import json,sys; d=json.load(sys.stdin); print({k:d.get(k) for k in "state revision artist album title duration position position_known index count next record_id side rpm flip".split()})'
+done
+```
+
+Missing locally means the backend, source or cache needs investigation. A newer local revision only points to publication or transport. Matching populated responses with blank labels point to the deployed frontend or browser cache.
+
+### Upgrade
+
+Use deployment steps 2 and 3 above with a verified off-device backup and the existing paired site. Include untracked source files, especially backend/albums.py, backend/metadata_cache.py and both migrations 0002 and 0003. A checkout of the last commit alone omits local work. The installer builds a separate release, runs migrations and restarts the user services. Use a single web worker. Rerun the checks above. No public layout change is required. Deploy the existing public frontend normally if it is behind Phase 04.
+
+Under Records, import or enter the pressing and verify the sleeve, speed, size and side breaks. Save it, then use Preferred pressing in owner settings if more than one matches. This preference persists until changed. A digital next title is a catalogue suggestion and can differ from the physical sequence.
+
+### Private diagnostics
+
+The web process accepts GROOVE_METADATA_DEBUG=1 for title-level journal entries. Enable only while diagnosing. A service restart interrupts live playback. On the Pi run the following after deployment when convenient.
+
+```bash
+systemctl --user set-environment GROOVE_METADATA_DEBUG=1
+systemctl --user restart groove-web
+journalctl --user -u groove-web --since "10 minutes ago" --no-pager | grep metadata | tail -40
+```
+
+Repeat the journal command after recognition. Disable afterwards.
+
+```bash
+systemctl --user unset-environment GROOVE_METADATA_DEBUG
+systemctl --user restart groove-web
+```
+
+Recognition entries show supplied fields, provider, match and cache status. Attempt, provider_error, ambiguous_release, no_unique_track_or_release, missing_lengths, database_error and snapshot distinguish catalogue, storage and delivery issues. Keep listening history private. Never share credentials, raw environment dumps or audio. The metadata worker uses public confirmed plays only. Set GROOVE_ITUNES=0 in the web service environment to disable external Apple catalogue lookups. MusicBrainz requires MUSICBRAINZ_CONTACT. No new paid service is needed.

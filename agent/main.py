@@ -21,6 +21,10 @@ from .signal import Detector
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
+MIN_ATTEMPT_GAP = 20
+CHANGE_COOLDOWN = 45
+PROVIDER_TIMEOUT = 30
+
 
 def log(event, **fields):
     logging.getLogger("groove.agent").info(json.dumps(dict(event=event, **fields)))
@@ -82,27 +86,63 @@ class Agent:
         self.match = None
         self.next_check = 0
         self.upload = None
+        self.discard_upload = False
         self.touch = 0
         self.sent = 0
         self.deadline = None
         self.last_audio = 0
         self.backoff = 30
+        self.retry_at = 0
+        self.missed = False
         self.last_attempt = -100
         self.cooldown = 0
+        self.change_cooldown = 0
         self.wave = deque(maxlen=150)
+
+    def cancel_upload(self):
+        # Retain the task until it is actually finished: cancellation is
+        # cooperative, and a new request must never overlap the old one.
+        if self.upload and not self.discard_upload:
+            self.discard_upload = True
+            self.upload.cancel()
+
+    def reap_discarded(self):
+        if self.discard_upload and self.upload.done():
+            if not self.upload.cancelled():
+                # Discard stale recognition, but still respect a rate limit
+                # returned before the sample was invalidated.
+                self.note_throttle(self.upload.exception(), time.monotonic())
+            self.upload = None
+            self.discard_upload = False
+
+    def note_throttle(self, exc, now):
+        if isinstance(exc, Throttled) or (
+            isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429
+        ):
+            self.cooldown = now + 300
+
+    def reset_schedule(self):
+        self.backoff = 30
+        self.retry_at = 0
+        self.missed = False
+        self.next_check = 0
+        self.deadline = None
 
     def stop(self):
         self.wave.clear()
-        if self.upload:
-            self.upload.cancel()
-        self.upload = None
+        self.cancel_upload()
         self.match = None
-        self.next_check = 0
+        self.result = ""
+        self.reset_schedule()
         self.detector = None
         if self.stream:
-            self.stream.abort()
-            self.stream.close()
+            stream = self.stream
             self.stream = None
+            for operation in (stream.abort, stream.close):
+                try:
+                    operation()
+                except self.sd.PortAudioError as exc:
+                    log("input_cleanup_error", kind=type(exc).__name__)
         self.samples = queue.Queue(maxsize=5)
         self.state = "muted"
 
@@ -140,7 +180,7 @@ class Agent:
         self.stream.start()
         self.detector = Detector(rate, seconds=12 if self.provider == "shazamio" else 8)
         self.state = "idle"
-        self.backoff = 30
+        self.reset_schedule()
         self.last_audio = time.monotonic()
         log("input_open", rate=rate)
 
@@ -178,7 +218,7 @@ class Agent:
         self.result = ""
         self.match = None
         self.deadline = now + cfg["remaining"] if cfg["remaining"] is not None else None
-        if cfg["verify"] and now - self.last_attempt > 20:
+        if cfg["verify"] and now - self.last_attempt >= MIN_ATTEMPT_GAP:
             self.next_check = min(self.next_check, now + 4)
         if cfg["mic"] and not self.stream:
             try:
@@ -188,12 +228,21 @@ class Agent:
                 self.state = "no_input"
                 log("input_unavailable", kind=type(e).__name__)
 
+    async def recognize(self, provider, token, sample, rate):
+        # Bound the entire provider call, not just individual HTTP reads.
+        async with asyncio.timeout(PROVIDER_TIMEOUT):
+            if self.provider == "shazamio":
+                return await fingerprint(sample, rate)
+            return await audd(provider, token, sample, rate)
+
     async def step(self, cloud, provider):
         now = time.monotonic()
         if now - self.touch > 15 and self.stream:
             self.stop()
         if now - self.sent >= (1 if self.cfg.get("visual") else 5):
             await self.heartbeat(cloud)
+        now = time.monotonic()
+        self.reap_discarded()
         if not self.stream:
             return
         if now - self.last_audio > 6:
@@ -203,22 +252,22 @@ class Agent:
         try:
             stamp, x = self.samples.get_nowait()
         except queue.Empty:
-            return
-        self.last_audio = stamp
+            x = None
         cfg = self.cfg
         dsp = self.detector
-        dsp.push(x, cfg["threshold"], cfg["side_end"], cfg["rpm"])
-        if cfg["visual"]:
-            self.wave.extend(dsp.levels)
+        if x is not None:
+            self.last_audio = stamp
+            dsp.push(x, cfg["threshold"], cfg["side_end"], cfg["rpm"])
+            if cfg["visual"]:
+                self.wave.extend(dsp.levels)
         prev = self.state
+        change_due = dsp.changed and now >= self.change_cooldown
         if not cfg["recognize"] or dsp.interrupted or dsp.runout:
             self.state = "runout" if dsp.runout else "idle"
-            if self.upload:
-                self.upload.cancel()
-            self.upload = None
+            self.cancel_upload()
             self.match = None
-            self.next_check = 0
-        elif self.upload and self.upload.done():
+            self.reset_schedule()
+        elif self.upload and self.upload.done() and not self.discard_upload:
             try:
                 self.match = self.upload.result()
                 self.result = "match" if self.match else "miss"
@@ -226,26 +275,34 @@ class Agent:
             except Exception as exc:
                 # Provider libraries raise several transport and decoder exceptions.
                 # Never log payloads, signature data or credentials.
-                if isinstance(exc, Throttled):
-                    self.cooldown = now + 300
+                self.note_throttle(exc, now)
                 log("provider_error", kind=type(exc).__name__)
                 self.result = "error"
                 self.state = "unavailable"
             self.upload = None
+            self.missed = self.result == "miss"
             if self.match:
                 self.backoff = 30
+                self.retry_at = 0
                 self.next_check = now + cfg["interval"]
             else:
                 # The first transient failure should not cost a whole song.
                 self.next_check = now + self.backoff
+                self.retry_at = self.next_check
                 self.backoff = min(300, self.backoff * 2)
             self.deadline = None
         elif (
-            dsp.music
+            x is not None
+            and dsp.music
             and not self.upload
             and now >= self.cooldown
-            and now - self.last_attempt >= 20
-            and (now >= self.next_check or (self.deadline and now >= self.deadline + 8))
+            and (now >= self.retry_at or (self.missed and change_due))
+            and now - self.last_attempt >= MIN_ATTEMPT_GAP
+            and (
+                now >= self.next_check
+                or (self.deadline is not None and now >= self.deadline + 8)
+                or change_due
+            )
         ):
             token = os.getenv("AUDD_TOKEN")
             self.last_attempt = now
@@ -253,19 +310,23 @@ class Agent:
             signature = self.provider == "shazamio"
             if (signature or token) and self.budget.reserve(cfg["budget"]):
                 self.state = "recognizing"
-                task = (
-                    fingerprint(dsp.sample(), dsp.rate)
-                    if signature
-                    else audd(provider, token, dsp.sample(), dsp.rate)
+                if change_due:
+                    self.change_cooldown = now + CHANGE_COOLDOWN
+                    if self.missed:
+                        self.backoff = 30
+                dsp.mark_attempt()
+                self.upload = asyncio.create_task(
+                    self.recognize(provider, token, dsp.sample(), dsp.rate)
                 )
-                self.upload = asyncio.create_task(task)
             else:
+                self.missed = False
                 self.state = "unavailable"
                 self.result = "limit" if signature or token else "disabled"
                 self.next_check = now + 60
+                self.retry_at = self.next_check
         if prev != self.state or self.result:
             await self.heartbeat(cloud)
-        if self.cfg["visual"] and self.detector and dsp.active:
+        if x is not None and self.cfg["visual"] and self.detector and dsp.active:
             await cloud.post(self.url + "frame", json=dsp.frame, headers=self.auth)
 
     async def run(self):
@@ -288,6 +349,8 @@ class Agent:
                     await asyncio.sleep(0.035)
             finally:
                 self.stop()
+                if self.upload:
+                    await asyncio.gather(self.upload, return_exceptions=True)
 
 
 def main():

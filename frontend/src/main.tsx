@@ -27,6 +27,7 @@ import { clock, pad, speed, useLive, useTime, signal, type Live } from "./api";
 import { Collection, Details, History, Statistics, Cover } from "./library";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
+import { LiveWave } from "./waveform";
 import "./style.css";
 const Admin = lazy(() => import("./admin"));
 const states: Record<string, string> = {
@@ -250,10 +251,15 @@ function Progress({ d, elapsed }: { d: Live; elapsed: number }) {
         className="wave"
         title={d.demo ? "Demo" : "Recent microphone levels · last 9 seconds"}
       >
-        <svg preserveAspectRatio="none" viewBox="0 0 600 60">
-          {Array.from({ length: 150 }, (_, i) => {
-            const h = d.demo
-              ? 4 +
+        {d.demo ? (
+          <svg
+            preserveAspectRatio="none"
+            viewBox="0 0 600 60"
+            aria-hidden="true"
+          >
+            {Array.from({ length: 150 }, (_, i) => {
+              const h =
+                4 +
                 Math.pow(
                   Math.abs(
                     Math.sin(i * 0.154) * 0.52 +
@@ -261,19 +267,21 @@ function Progress({ d, elapsed }: { d: Live; elapsed: number }) {
                   ),
                   0.8,
                 ) *
-                  (7 + 20 * Math.abs(Math.sin(i * 63.68)))
-              : ((d.wave?.[i - 150 + d.wave.length] ?? 0) * 29) / 31;
-            return (
-              <path
-                key={i}
-                d={"M" + (2 + i * 4) + " " + (30 - h) + "v" + 2 * h}
-                stroke="white"
-                strokeWidth="2"
-                opacity={!d.demo || i / 150 < pos / d.duration ? 1 : 0.32}
-              />
-            );
-          })}
-        </svg>
+                  (7 + 20 * Math.abs(Math.sin(i * 63.68)));
+              return (
+                <path
+                  key={i}
+                  d={"M" + (2 + i * 4) + " " + (30 - h) + "v" + 2 * h}
+                  stroke="white"
+                  strokeWidth="2"
+                  opacity={!d.demo || i / 150 < pos / d.duration ? 1 : 0.32}
+                />
+              );
+            })}
+          </svg>
+        ) : (
+          <LiveWave wave={d.wave} />
+        )}
         <div className="timeRail">
           <span
             style={{
@@ -350,14 +358,6 @@ function Player({ d }: { d: Live }) {
         "—"
       ),
     ],
-    [
-      RefreshCw,
-      d.side && d.flip != null && !d.next && d.side === "B"
-        ? "Side ends"
-        : "Flip in",
-      d.flip != null ? "~" + clock(d.flip - elapsed) : "—",
-    ],
-    [Timer, "Session", clock(d.session + elapsed, true)],
   ] as const;
   return (
     <main className="playing">
@@ -408,13 +408,23 @@ function Player({ d }: { d: Live }) {
               {d.genre && <span>{d.genre}</span>}
             </div>
           </div>
-          <Progress d={d} elapsed={elapsed} />
-          <div className="next">
-            <CornerDownRight />
-            <small>
-              {d.order_source === "digital" ? "Next on album" : "Up next"}
-            </small>
-            <span>{d.next || "—"}</span>
+          <div>
+            <Progress d={d} elapsed={elapsed} />
+            <div className="session-timers">
+              <span>
+                <RefreshCw aria-hidden="true" />
+                <small>
+                  {d.side && d.flip != null && !d.next && d.side === "B"
+                    ? "Side ends"
+                    : "Flip in"}
+                </small>{" "}
+                {d.flip != null ? "~" + clock(d.flip - elapsed) : "-"}
+              </span>
+              <span>
+                <Timer aria-hidden="true" />
+                <small>Session</small> {clock(d.session + elapsed, true)}
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -427,30 +437,40 @@ function Player({ d }: { d: Live }) {
           Data provided by Discogs.
         </a>
       ) : null}
-      <footer>
-        {metrics.map(([Icon, label, value]) => (
-          <div key={label}>
-            <Icon />
-            <div>
-              <small>{label}</small>
-              <strong
-                title={
-                  label === "Speed" && d.conflicts?.includes("rpm")
-                    ? "Matching releases disagree on playback speed"
-                    : automatic &&
-                        (label === "Side" ||
-                          label === "Track" ||
-                          label === "Speed")
-                      ? "Estimated from matching vinyl releases"
-                      : undefined
-                }
-              >
-                {value}
-              </strong>
+      <details className="playback-details">
+        <summary>Playback details</summary>
+        <div className="next">
+          <CornerDownRight />
+          <small>
+            {d.order_source === "digital" ? "Next on album" : "Up next"}
+          </small>
+          <span>{d.next || "—"}</span>
+        </div>
+        <footer>
+          {metrics.map(([Icon, label, value]) => (
+            <div key={label}>
+              <Icon />
+              <div>
+                <small>{label}</small>
+                <strong
+                  title={
+                    label === "Speed" && d.conflicts?.includes("rpm")
+                      ? "Matching releases disagree on playback speed"
+                      : automatic &&
+                          (label === "Side" ||
+                            label === "Track" ||
+                            label === "Speed")
+                        ? "Estimated from matching vinyl releases"
+                        : undefined
+                  }
+                >
+                  {value}
+                </strong>
+              </div>
             </div>
-          </div>
-        ))}
-      </footer>
+          ))}
+        </footer>
+      </details>
     </main>
   );
 }

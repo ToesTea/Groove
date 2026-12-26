@@ -42,6 +42,12 @@ class Detector:
         self.block = 0
         self.last_music = 0
         self.hold_blocks = 4 * (60 if seconds == 12 else 16)
+        # Compare sustained, level-independent spectral shapes to the last
+        # attempted sample. This is a recheck hint, not track identification.
+        self.profiles = deque(maxlen=16)
+        self.reference = None
+        self.change_votes = 0
+        self.changed = False
 
     def push(self, block, threshold, side_end=False, rpm=33):
         x = block.astype(np.float32, copy=False)
@@ -90,6 +96,20 @@ class Detector:
                 and max(self.energy) - min(self.energy) > 3
             )
         self.votes.append(bool(loud and tonal))
+        if loud and tonal:
+            profile = 20 * np.log10(bands + 1e-8)
+            self.profiles.append(np.clip(profile - profile.max(), -45, 0))
+        else:
+            self.profiles.clear()
+        different = (
+            self.reference is not None
+            and len(self.profiles) == self.profiles.maxlen
+            and np.mean(np.abs(np.mean(self.profiles, axis=0) - self.reference)) > 8
+        )
+        self.change_votes = self.change_votes + 1 if different else 0
+        # Wait for most of a fresh recognition window, so a change check
+        # isn't dominated by the previous track's audio.
+        self.changed = self.change_votes >= self.audio.maxlen - 8
         self.audio.append(x)
         n = self.rate // 50
         chunks = x[: 12 * n].reshape(12, n)
@@ -115,8 +135,11 @@ class Detector:
             self.interrupted = True
         if self.interrupted:
             self.active = False
+            self.music = False
             self.audio.clear()
             self.votes.clear()
+            self.profiles.clear()
+            self.mark_attempt()
         if self.block % 4 == 0:
             self.runout = bool(side_end and periodic(self.envelope, rpm))
 
@@ -124,3 +147,10 @@ class Detector:
         if not self.music or len(self.audio) != self.audio.maxlen:
             raise ValueError("Music gate closed")
         return np.concatenate(self.audio)
+
+    def mark_attempt(self):
+        self.reference = (
+            np.mean(self.profiles, axis=0) if len(self.profiles) == self.profiles.maxlen else None
+        )
+        self.change_votes = 0
+        self.changed = False

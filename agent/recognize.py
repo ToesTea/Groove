@@ -2,6 +2,8 @@
 
 import io
 import json
+import math
+import re
 import time
 import wave
 from pathlib import Path
@@ -9,20 +11,40 @@ from pathlib import Path
 import numpy as np
 
 
+def identifiers(data):
+    code = str(data.get("isrc") or "").upper().replace("-", "")
+    song = str(data.get("id") or "")
+    return dict(
+        isrc=code if re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}", code) else "",
+        apple_id=song if re.fullmatch("[0-9]{1,20}", song) else "",
+    )
+
+
 def parse_match(result, latency):
     apple = result.get("apple_music") or {}
-    stamp = result.get("timecode", "0:00")
-    offset = 0
-    for part in stamp.split(":"):
-        offset = 60 * offset + float(part)
-    date = str(result.get("release_date") or "")[:4]
+    if not isinstance(apple, dict):
+        apple = {}
+    position = None
+    try:
+        parts = [float(part) for part in result["timecode"].split(":")]
+        if all(math.isfinite(part) and part >= 0 for part in parts):
+            offset = 0
+            for part in parts:
+                offset = 60 * offset + part
+            if 0 <= offset + latency <= 14400:
+                position = offset + latency
+    except (KeyError, AttributeError, TypeError, ValueError):
+        pass
+    date = str(result.get("release_date") or apple.get("releaseDate") or "")[:4]
+    ms = apple.get("durationInMillis")
     return dict(
         title=result["title"][:200],
         artist=result["artist"][:200],
-        album=(result.get("album") or "")[:200],
-        position=offset + latency,
-        duration=round((apple.get("durationInMillis") or 0) / 1000),
-        year=int(date) if date.isdigit() else 0,
+        album=(result.get("album") or apple.get("albumName") or "")[:200],
+        **identifiers(apple),
+        position=position,
+        duration=round(ms / 1000) if isinstance(ms, (float, int)) and 0 < ms <= 14400000 else 0,
+        year=int(date) if date.isdecimal() and int(date) <= 2200 else 0,
         genre=(apple.get("genreNames") or [""])[0][:200],
     )
 

@@ -16,6 +16,7 @@ if __name__ == "__main__":
             GROOVE_DEMO="0",
             MUSICBRAINZ_CONTACT="",
             LASTFM_KEY="",
+            DISCOGS_TOKEN="",
         )
         port = 8120
         if "--demo" in sys.argv:

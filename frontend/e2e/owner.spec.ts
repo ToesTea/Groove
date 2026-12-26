@@ -43,14 +43,14 @@ test("Owner creates a record and publishes authenticated metadata", async ({
     "200",
   );
   await expect(page.getByText("keep private")).toHaveCount(0);
-  const bars = page.locator(".wave path");
-  await expect(bars).toHaveCount(150);
-  expect(await bars.nth(147).getAttribute("d")).not.toEqual(
-    await bars.nth(148).getAttribute("d"),
-  );
+  const bars = page.locator(".wave g path");
+  await expect(bars).toHaveAttribute("d", /M.*M.*M.*M/);
+  expect((await bars.getAttribute("d"))!.match(/M/g)).toHaveLength(4);
+  await page.getByText("Playback details", { exact: true }).click();
+  await expect(page.locator("footer")).toBeVisible();
   await expect(page.locator("footer")).toContainText("33⅓");
   await expect(page.locator("footer")).toContainText("01");
-  await expect(page.locator("footer")).toContainText("~02:");
+  await expect(page.locator(".session-timers")).toContainText("~02:");
   await expect(page.locator(".times")).toContainText("03:20");
   const records = await request.get(address + "/api/records");
   expect(await records.text()).not.toContain("keep private");

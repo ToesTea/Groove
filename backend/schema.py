@@ -74,6 +74,8 @@ class Config(Model):
 
 
 class Recognition(Model):
+    isrc: str = Field("", pattern=r"^(?:[A-Z]{2}[A-Z0-9]{3}[0-9]{7})?$")
+    apple_id: str = Field("", pattern=r"^[0-9]{0,20}$")
     art: str = Field(
         "",
         max_length=512,
@@ -83,7 +85,7 @@ class Recognition(Model):
     artist: Name
     album: str = ""
     duration: Duration = 0
-    position: float = Field(ge=0, le=14400)
+    position: float | None = Field(default=None, ge=0, le=14400)
     year: int = Field(0, ge=0, le=2200)
     genre: str = ""
 

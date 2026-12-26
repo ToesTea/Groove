@@ -16,11 +16,25 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import demo, library, providers, security
-from .db import DATA, DEMO, ROOT, Play, Record, Session, backup, get, migrate, put
+from . import albums, demo, library, metadata_cache, providers, security
+from .db import (
+    DATA,
+    DEMO,
+    ROOT,
+    AlbumMetadata,
+    Play,
+    Record,
+    RecordingMetadata,
+    Session,
+    backup,
+    get,
+    migrate,
+    put,
+)
 from .db import Image as Art
 from .playback import Playback
 from .schema import Config, Correction, Event, Frame, Maintenance, RecordInput
@@ -66,6 +80,186 @@ async def housekeeping():
         await asyncio.sleep(60)
 
 
+async def enrich_current():
+    # Never block recognition or hold a database transaction during network I/O.
+    # Like the former publisher lookup, only send public, confirmed metadata.
+    p = player.current
+    key = player.metadata_key
+    if (
+        DEMO
+        or not player.config.public
+        or not p
+        or not key
+        or p.confidence == "predicted"
+        or metadata_cache.display_key(key)
+        != metadata_cache.identity(p.track["artist"], p.track["title"], p.track["album"])
+        or not (os.getenv("MUSICBRAINZ_CONTACT") or os.getenv("GROOVE_ITUNES", "1") == "1")
+    ):
+        return
+    track = dict(p.track)
+    now = time.time()
+    with Session.begin() as db:
+        row = db.get(RecordingMetadata, key)
+        if not row:
+            return
+        ids = metadata_cache.values(row)
+        parent = db.get(AlbumMetadata, (key[0], key[2])) if key[2] else None
+        cached = parent.fields if parent else {}
+        item = albums.match(cached, track["title"], ids)
+        # A lookup started during the previous track may just have completed.
+        local = track.copy()
+        local_order = albums.apply(local, cached, ids, player.position(now) if player.timed else 0)
+        if player.record:
+            local_order = {}
+        refresh = local != track or local_order != player.digital_order
+        fetch_album = not item or not albums.complete(cached)
+        if not refresh:
+            if not fetch_album and (
+                all(track[k] for k in metadata_cache.FIELDS) or not os.getenv("MUSICBRAINZ_CONTACT")
+            ):
+                return
+            if parent and now < parent.retry_at:
+                return
+            if not metadata_cache.claim_retry(row, now):
+                return
+            if parent:
+                metadata_cache.claim_retry(parent, now)
+    requested_position = player.position(now) if player.timed else 0
+    album = await albums.lookup(track, ids, cached) if fetch_album and not refresh else cached
+    fields = {}
+    available = track.copy()
+    albums.apply(available, album, ids, requested_position)
+    if (
+        key[2]
+        and key == metadata_cache.display_key(key)
+        and not refresh
+        and os.getenv("MUSICBRAINZ_CONTACT")
+        and not all(available[k] for k in metadata_cache.FIELDS)
+    ):
+        try:
+            fields = await providers.recording_metadata(track, key)
+            albums.trace("recording_fallback", provider="musicbrainz", fields=list(fields))
+        except (HTTPException, KeyError, TypeError, ValueError, AttributeError) as exc:
+            albums.trace("provider_error", provider="recording", error=type(exc).__name__)
+    now = time.time()
+    active = player.current is p and player.metadata_key == key and player.config.public
+    position = player.position(now) if active and player.timed else requested_position
+    resolved = key if key[2] or not album else (*key[:2], metadata_cache.canonical(album["album"]))
+    with Session.begin() as db:
+        if resolved != key:
+            metadata_cache.remember(
+                db,
+                resolved,
+                {**ids, "album": album["album"]},
+                "catalogue",
+                position,
+                only_missing=True,
+            )
+        row = metadata_cache.remember(
+            db, resolved, fields, "musicbrainz", position, only_missing=True
+        )
+        if resolved[2]:
+            shared = {k: v for k, v in fields.items() if k in albums.ALBUM_FIELDS}
+            parent = albums.store(db, resolved, albums.merge(album, shared))
+            albums.fill_recording(parent, track["title"], metadata_cache.values(row))
+            album = parent.fields
+        if not active:
+            albums.trace("cache_only", track=track["title"])
+            return
+        updated = dict(p.track)
+        for name, value in metadata_cache.values(row).items():
+            if (
+                name in metadata_cache.FIELDS
+                and not updated.get(name)
+                and (name != "duration" or position <= value)
+            ):
+                updated[name] = value
+        order = albums.apply(updated, album, ids, position)
+        if player.record:
+            order = {}
+        missing = [k for k in metadata_cache.FIELDS if not updated[k]]
+        albums.trace(
+            "snapshot",
+            track=updated["title"],
+            album=updated["album"],
+            order=order,
+            missing=missing,
+            available=[k for k in metadata_cache.FIELDS if k not in missing],
+            manual_pressing=bool(player.record),
+        )
+        changed = updated != p.track or order != player.digital_order
+        if changed:
+            player.save(db, now, track=updated)
+    if changed:
+        p.track = updated
+        player.metadata_key = resolved
+        player.digital_order = order
+        player.revision += 1
+        publish()
+
+
+async def enrich_vinyl():
+    p, key = player.current, player.metadata_key
+    now = time.time()
+    cache = player.vinyl
+    cache.prune(now)
+    if (
+        DEMO
+        or not player.config.public
+        or not p
+        or not key
+        or not key[2]
+        or player.record
+        or p.confidence == "predicted"
+        or metadata_cache.display_key(key)
+        != metadata_cache.identity(p.track["artist"], p.track["title"], p.track["album"])
+    ):
+        return
+    identity = (key[0], key[2])
+    with Session() as db:
+        row = db.get(AlbumMetadata, identity)
+        if not row:
+            return
+        saved = row.fields.get("vinyl_mb", {})
+        changed = cache.refresh(player, db, now)
+    if changed:
+        publish()
+    pending = []
+    for source, env, old in (
+        ("musicbrainz", "MUSICBRAINZ_CONTACT", saved),
+        ("discogs", "DISCOGS_TOKEN", cache.transient.get(identity, {})),
+    ):
+        if os.getenv(env) and now >= old.get("retry", 0):
+            pending.append(cache.lookup(source, identity, dict(p.track), old))
+    if not pending:
+        return
+    albums.trace("vinyl_cache", persistent=len(saved.get("releases", [])), requests=len(pending))
+    async with asyncio.TaskGroup() as group:
+        tasks = [group.create_task(request) for request in pending]
+        for request in asyncio.as_completed(tasks):
+            if (
+                await request
+                and player.current is p
+                and player.metadata_key == key
+                and player.config.public
+            ):
+                with Session() as db:
+                    changed = cache.refresh(player, db, time.time())
+                if changed:
+                    publish()
+
+
+async def metadata_worker(enrich=enrich_current):
+    while True:
+        await asyncio.sleep(5)
+        try:
+            await enrich()
+        except SQLAlchemyError as exc:
+            albums.trace("database_error", error=type(exc).__name__)
+        except Exception as exc:
+            log.error(json.dumps({"event": "metadata_failed", "type": type(exc).__name__}))
+
+
 async def ticker():
     n = 0
     while True:
@@ -97,7 +291,8 @@ async def lifespan(app):
         player.load(db)
         if DEMO:
             demo.seed(db, player, time.time())
-    tasks = [asyncio.create_task(f()) for f in (ticker, housekeeping)]
+    tasks = [asyncio.create_task(f()) for f in (ticker, housekeeping, metadata_worker)]
+    tasks.append(asyncio.create_task(metadata_worker(enrich_vinyl)))
     yield
     for t in tasks:
         t.cancel()
@@ -141,8 +336,12 @@ async def websocket(ws: WebSocket):
 @app.post("/api/pi/update")
 async def receive(e: Event):
     now = time.time()
-    with Session.begin() as db:
-        changed = player.process(db, e, now)
+    try:
+        with Session.begin() as db:
+            changed = player.process(db, e, now)
+    except SQLAlchemyError as exc:
+        albums.trace("database_error", stage="recognition", error=type(exc).__name__)
+        raise
     if changed:
         publish()
     return player.advice(now)

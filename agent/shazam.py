@@ -8,6 +8,8 @@ import wave
 
 import numpy as np
 
+from .recognize import identifiers
+
 
 class Throttled(Exception):
     """The provider requested a pause before another fingerprint."""
@@ -27,6 +29,13 @@ def parse_shazam(data, elapsed):
     cover = (track.get("images") or {}).get("coverart") or ""
     if not re.fullmatch(r"https://[a-z0-9-]+\.mzstatic\.com/image/[A-Za-z0-9_./%~-]{1,420}", cover):
         cover = ""
+    position = None
+    try:
+        offset = float(matches[0]["offset"])
+        if 0 <= offset and 0 <= offset + elapsed <= 14400:
+            position = offset + elapsed
+    except (KeyError, TypeError, ValueError):
+        pass
     return dict(
         title=track["title"][:200],
         artist=track["subtitle"][:200],
@@ -34,7 +43,8 @@ def parse_shazam(data, elapsed):
         art=cover,
         year=int(year) if year.isdigit() and int(year) <= 2200 else 0,
         genre=((track.get("genres") or {}).get("primary") or "")[:200],
-        position=max(0, min(14400, float(matches[0].get("offset") or 0) + elapsed)),
+        position=position,
+        **identifiers({"isrc": track.get("isrc"), "id": track.get("adamid")}),
         duration=0,
     )
 

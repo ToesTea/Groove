@@ -11,7 +11,10 @@ PASSWORD = secrets.token_urlsafe(24)
 TOKEN = secrets.token_urlsafe(32)
 ORIGIN = "http://127.0.0.1:8000"
 os.environ.update(
+    DISCOGS_TOKEN="",
+    MUSICBRAINZ_CONTACT="",
     GROOVE_DEMO="0",
+    GROOVE_ITUNES="0",
     GROOVE_DATA=root.name,
     GROOVE_ORIGIN=ORIGIN,
     DEVICE_TOKEN=TOKEN,

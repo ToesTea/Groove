@@ -185,7 +185,12 @@ export function useLive() {
         else update(d);
       };
       ws.onclose = () => {
-        if (!closed) timer = window.setTimeout(connect, 4000);
+        if (!closed) {
+          version++;
+          offline(true);
+          signal.current = { bands: [], level: 0 };
+          timer = window.setTimeout(connect, 4000);
+        }
       };
     }
     if (import.meta.env.VITE_NETLIFY === "true") {
