@@ -343,6 +343,7 @@ function Player({ d }: { d: Live }) {
       "Speed",
       d.rpm ? (
         <>
+          {automatic ? "~" : ""}
           {speed(d.rpm)} <em>RPM</em>
         </>
       ) : (
@@ -406,17 +407,6 @@ function Player({ d }: { d: Live }) {
               {!!d.year && <span>{d.year}</span>}
               {d.genre && <span>{d.genre}</span>}
             </div>
-            {automatic || d.discogs_ids?.length || d.conflicts?.length ? (
-              <small>
-                {automatic && "Estimated vinyl details "}
-                {!!d.conflicts?.length && "Pressings differ "}
-                {d.discogs_ids?.map((id, i) => (
-                  <a key={id} href={`https://www.discogs.com/release/${id}`}>
-                    {i ? ` [${i + 1}]` : "Data provided by Discogs."}
-                  </a>
-                ))}
-              </small>
-            ) : null}
           </div>
           <Progress d={d} elapsed={elapsed} />
           <div className="next">
@@ -428,13 +418,35 @@ function Player({ d }: { d: Live }) {
           </div>
         </div>
       </div>
+      {d.discogs_ids?.length ? (
+        <a
+          className="vinyl-source"
+          href={`https://www.discogs.com/release/${d.discogs_ids[0]}`}
+          title="Matching release · pressing unconfirmed"
+        >
+          Data provided by Discogs.
+        </a>
+      ) : null}
       <footer>
         {metrics.map(([Icon, label, value]) => (
           <div key={label}>
             <Icon />
             <div>
               <small>{label}</small>
-              <strong>{value}</strong>
+              <strong
+                title={
+                  label === "Speed" && d.conflicts?.includes("rpm")
+                    ? "Matching releases disagree on playback speed"
+                    : automatic &&
+                        (label === "Side" ||
+                          label === "Track" ||
+                          label === "Speed")
+                      ? "Estimated from matching vinyl releases"
+                      : undefined
+                }
+              >
+                {value}
+              </strong>
             </div>
           </div>
         ))}

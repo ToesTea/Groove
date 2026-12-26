@@ -427,6 +427,12 @@ footer small {
 .next span {
   margin-left: 5px;
 }
+.vinyl-source {
+  align-self: flex-end;
+  margin: 0 2.2% 8px;
+  opacity: 0.65;
+  font-size: 11px;
+}
 footer {
   display: flex;
   justify-content: space-between;
