@@ -103,7 +103,7 @@ function App() {
       /* The selected layout still works in this session. */
     }
   }, [layout]);
-  const playerScreen = group === "" && !lost && live?.state === "playing";
+  const playerScreen = group === "" && !lost && !!live;
   useEffect(() => {
     const go = () => {
         set(path());
@@ -289,23 +289,62 @@ function App() {
   );
 }
 function Standby({ d }: { d: Live }) {
-  const elapsed = (useTime() - d.received) / 1000;
+  const elapsed = Math.max(0, (useTime(1000) - d.received) / 1000);
+  const description: Record<string, string> = {
+    idle: "Playback will appear here when the next record is detected.",
+    offline: "Waiting for the turntable to reconnect.",
+    muted: "Music detection is paused while the microphone is off.",
+    recognizing: "Listening for a match to the current track.",
+    flip: "Turn the record over to continue listening.",
+    finished: "Ready for the next record.",
+    unknown: "The current track has not been identified yet.",
+    unavailable: "Music identification is currently unavailable.",
+    private: "Playback details are hidden during this session.",
+  };
   return (
     <main className="standby">
-      <img src={d.last?.art || "/vinyl.png"} className="art" alt="" />
-      <div>
-        <small>{new Date().toLocaleTimeString()} · Local time</small>
-        <h1>{states[d.state] || "Standby"}</h1>
-        {d.runout && <p>Possible runout groove</p>}
-        {d.last && (
-          <>
-            <small>Last played</small>
-            <h2>{d.last.album}</h2>
-            <p>
-              {clock(d.last.session, true)} session ·{" "}
-              {clock(d.last.ago + elapsed, true)} ago
-            </p>
-          </>
+      <div className="standby-record" aria-hidden="true">
+        <img src="/vinyl.png" alt="" />
+      </div>
+      <div className="standby-info">
+        <div className="standby-clock">
+          <small>Local time</small>
+          <time>
+            {new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </time>
+        </div>
+        <div className="standby-message" role="status">
+          <h1>{states[d.state] || "Standby"}</h1>
+          <p>{description[d.state] || "Waiting for a playback update."}</p>
+          {d.runout && <p className="standby-runout">Possible runout groove</p>}
+        </div>
+        {d.last && d.state !== "private" && (
+          <div className="standby-last">
+            <div className="standby-thumb" aria-hidden="true">
+              <Disc3 />
+              {d.last.art && (
+                <img
+                  key={d.last.art}
+                  src={d.last.art}
+                  alt=""
+                  onError={(e) => {
+                    e.currentTarget.hidden = true;
+                  }}
+                />
+              )}
+            </div>
+            <div className="standby-last-info">
+              <small>Last played</small>
+              <h2>{d.last.album}</h2>
+              <p>
+                {clock(d.last.session, true)} session ·{" "}
+                {clock(d.last.ago + elapsed, true)} ago
+              </p>
+            </div>
+          </div>
         )}
       </div>
     </main>

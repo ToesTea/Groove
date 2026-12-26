@@ -1,5 +1,80 @@
 import { test, expect } from "@playwright/test";
 
+test("Standby fits the viewport and returns to playback", async ({ page }) => {
+  const live = {
+    state: "idle",
+    demo: false,
+    mono: false,
+    visual: false,
+    runout: false,
+    alerts: [],
+    revision: 1,
+    session: 0,
+    position: 0,
+    duration: 0,
+    title: "",
+    artist: "",
+    album: "",
+    art: "",
+    next: "",
+    last: { album: "Previous album", art: "", ago: 120, session: 900 },
+  };
+  await page.route("**/api/live", (route) => route.fulfill({ json: live }));
+  let socket: import("@playwright/test").WebSocketRoute;
+  await page.routeWebSocket("**/api/ws", (ws) => {
+    socket = ws;
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "No music detected" }),
+  ).toBeVisible();
+  await expect(page.locator(".standby-record img")).toHaveAttribute(
+    "src",
+    "/vinyl.png",
+  );
+  await expect(page.getByText("Previous album", { exact: true })).toBeVisible();
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+    [320, 568],
+    [667, 375],
+    [800, 480],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const root = document.documentElement;
+          return (
+            root.scrollHeight <= innerHeight + 1 &&
+            root.scrollWidth <= innerWidth + 1
+          );
+        }),
+      )
+      .toBe(true);
+  }
+  socket!.send(JSON.stringify({ ...live, state: "private" }));
+  await expect(
+    page.getByRole("heading", { name: "Private session" }),
+  ).toBeVisible();
+  await expect(page.getByText("Previous album", { exact: true })).toHaveCount(
+    0,
+  );
+  socket!.send(
+    JSON.stringify({
+      ...live,
+      state: "playing",
+      title: "New track",
+      artist: "New artist",
+      album: "New album",
+      duration: 200,
+      last: undefined,
+    }),
+  );
+  await expect(page.getByRole("heading", { name: "New track" })).toBeVisible();
+  await expect(page.locator(".standby")).toHaveCount(0);
+});
+
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
   test(`Live waveform and details (${reducedMotion})`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion });
