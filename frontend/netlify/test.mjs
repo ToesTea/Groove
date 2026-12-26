@@ -57,11 +57,27 @@ test("position, freshness and private updates", () => {
       duration: 200,
       flip: 100,
       session: 11,
+      spotify: {
+        track: "a".repeat(22),
+        artist: "b".repeat(22),
+        album: "c".repeat(22),
+        next: "d".repeat(22),
+      },
+      spotify_client_id: "e".repeat(32),
     },
   };
   assert.equal(liveAt(snapshot, now + 20000).position, 60);
   assert.equal(liveAt(snapshot, now + 20000).flip, 80);
+  assert.deepEqual(
+    liveAt(snapshot, now + 20000).spotify,
+    snapshot.live.spotify,
+  );
+  assert.equal(
+    liveAt(snapshot, now + 20000).spotify_client_id,
+    snapshot.live.spotify_client_id,
+  );
   assert.equal(liveAt(snapshot, now + 96000).state, "offline");
+  assert.equal(liveAt(snapshot, now + 96000).spotify, undefined);
   assert.equal(
     liveAt({ at: now, live: { state: "private" } }, now).title,
     undefined,

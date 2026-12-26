@@ -92,3 +92,7 @@ systemctl --user restart groove-web
 ```
 
 Recognition entries show supplied fields, provider, match and cache status. Attempt, provider_error, ambiguous_release, no_unique_track_or_release, missing_lengths, database_error and snapshot distinguish catalogue, storage and delivery issues. Keep listening history private. Never share credentials, raw environment dumps or audio. The metadata worker uses public confirmed plays only. Set GROOVE_ITUNES=0 in the web service environment to disable external Apple catalogue lookups. MusicBrainz requires MUSICBRAINZ_CONTACT. No new paid service is needed.
+
+## Optional Spotify links
+
+See [Spotify setup](spotify.md) for catalog lookup and opt-in playback on your own Spotify account.

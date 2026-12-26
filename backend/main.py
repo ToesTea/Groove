@@ -20,7 +20,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import albums, demo, library, metadata_cache, providers, security
+from . import albums, demo, library, metadata_cache, providers, security, spotify
 from .db import (
     DATA,
     DEMO,
@@ -249,6 +249,35 @@ async def enrich_vinyl():
                     publish()
 
 
+async def enrich_spotify():
+    p = player.current
+    if (
+        DEMO
+        or not spotify.client_id()
+        or not player.config.public
+        or not p
+        or player.state != "playing"
+        or p.confidence == "predicted"
+    ):
+        return
+    now = time.time()
+    with Session() as db:
+        data = player.snapshot(db, now)
+    artist, title, album = (data.get(k, "") for k in ("artist", "title", "album"))
+    await player.spotify.lookup(artist, title, album, now)
+    # Never look up a next track from a session that changed during the request.
+    if player.current is not p or not player.config.public or player.state != "playing":
+        return
+    if data.get("next"):
+        await player.spotify.lookup(artist, data["next"], album, time.time())
+    if player.current is p and player.config.public and player.state == "playing":
+        with Session() as db:
+            fresh = player.snapshot(db, time.time())
+        if fresh.get("spotify") != data.get("spotify"):
+            player.revision += 1
+            publish()
+
+
 async def metadata_worker(enrich=enrich_current):
     while True:
         await asyncio.sleep(5)
@@ -293,6 +322,7 @@ async def lifespan(app):
             demo.seed(db, player, time.time())
     tasks = [asyncio.create_task(f()) for f in (ticker, housekeeping, metadata_worker)]
     tasks.append(asyncio.create_task(metadata_worker(enrich_vinyl)))
+    tasks.append(asyncio.create_task(metadata_worker(enrich_spotify)))
     yield
     for t in tasks:
         t.cancel()

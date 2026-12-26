@@ -71,6 +71,8 @@ export type Live = {
   conflicts?: string[];
   order_source?: "vinyl" | "digital" | "unknown";
   next: string;
+  spotify?: { track?: string; artist?: string; album?: string; next?: string };
+  spotify_client_id?: string;
   estimated: boolean;
   last?: { album: string; art: string; ago: number; session: number };
   received: number;

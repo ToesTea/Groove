@@ -12,6 +12,8 @@ TOKEN = secrets.token_urlsafe(32)
 ORIGIN = "http://127.0.0.1:8000"
 os.environ.update(
     DISCOGS_TOKEN="",
+    SPOTIFY_CLIENT_ID="",
+    SPOTIFY_CLIENT_SECRET="",
     MUSICBRAINZ_CONTACT="",
     GROOVE_DEMO="0",
     GROOVE_ITUNES="0",

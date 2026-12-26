@@ -133,7 +133,16 @@ for (const [width, height] of [
   test(`all player layouts fit ${width} x ${height} and persist`, async ({
     page,
   }) => {
+    const direct = width === 320 || width === 1440;
+    const spotify = {
+      track: "a".repeat(22),
+      artist: "b".repeat(22),
+      album: "c".repeat(22),
+      next: "d".repeat(22),
+    };
+    const clientId = "e".repeat(32);
     const live = {
+      ...(direct ? { spotify, spotify_client_id: clientId } : {}),
       state: "playing",
       demo: false,
       mono: false,
@@ -169,6 +178,9 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await page.goto("/");
     const chooser = page.getByLabel("Player layout");
+    await expect(
+      page.getByRole("button", { name: "Connect Spotify playback" }),
+    ).toHaveCount(direct ? 1 : 0);
     await expect(chooser).toHaveValue("standard");
     await expect(page.getByRole("heading", { name: live.title })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
@@ -199,11 +211,13 @@ for (const [width, height] of [
         [live.album, "albums", `${live.album} ${live.artist}`],
         [live.next, "tracks", `${live.next} ${live.artist}`],
       ];
-      for (const [label, category, query] of links) {
+      for (const [i, [label, category, query]] of links.entries()) {
         const link = page.getByRole("link", { name: label, exact: true });
         await expect(link).toHaveAttribute(
           "href",
-          `https://open.spotify.com/search/${encodeURIComponent(query)}/${category}`,
+          direct
+            ? `https://open.spotify.com/${category.slice(0, -1)}/${Object.values(spotify)[i]}`
+            : `https://open.spotify.com/search/${encodeURIComponent(query)}/${category}`,
         );
         await expect(link).toHaveAttribute("target", "_blank");
         await expect(link).toHaveCSS("text-decoration-line", "none");
@@ -253,6 +267,64 @@ for (const [width, height] of [
     await expect(page.locator(".playing")).toHaveClass(
       "playing layout-minimal",
     );
+    if (width === 1440) {
+      const requests: string[] = [];
+      await page.route(
+        "https://api.spotify.com/v1/me/player/play",
+        async (route) => {
+          if (route.request().method() === "PUT")
+            requests.push(route.request().postDataJSON().uris[0]);
+          await route.fulfill({
+            status: 204,
+            headers: {
+              "Access-Control-Allow-Origin": "*",
+              "Access-Control-Allow-Methods": "PUT, OPTIONS",
+              "Access-Control-Allow-Headers": "Authorization, Content-Type",
+            },
+          });
+        },
+      );
+      await page.evaluate(
+        ({ clientId }) =>
+          sessionStorage.setItem(
+            "groove.spotify.session",
+            JSON.stringify({
+              clientId,
+              accessToken: "fixture-access",
+              refreshToken: "fixture-refresh",
+              expires: Date.now() + 600000,
+            }),
+          ),
+        { clientId },
+      );
+      await page.reload();
+      await expect(
+        page.getByRole("button", { name: "Disconnect Spotify playback" }),
+      ).toBeVisible();
+      await page.getByRole("link", { name: live.title, exact: true }).click();
+      await expect
+        .poll(() => requests)
+        .toEqual([`spotify:track:${spotify.track}`]);
+      await expect(
+        page.getByRole("button", { name: "Disconnect Spotify playback" }),
+      ).toBeEnabled();
+      await page.getByRole("link", { name: live.next, exact: true }).click();
+      await expect
+        .poll(() => requests)
+        .toEqual([
+          `spotify:track:${spotify.track}`,
+          `spotify:track:${spotify.next}`,
+        ]);
+      await expect(
+        page.getByRole("button", { name: "Disconnect Spotify playback" }),
+      ).toBeEnabled();
+      await page
+        .getByRole("button", { name: "Disconnect Spotify playback" })
+        .click();
+      await expect(
+        page.getByRole("button", { name: "Connect Spotify playback" }),
+      ).toBeVisible();
+    }
     await page.getByRole("link", { name: "Collection" }).click();
     await expect(page.locator(".player-screen")).toHaveCount(0);
     await expect(

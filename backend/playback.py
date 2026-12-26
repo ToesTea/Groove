@@ -4,7 +4,7 @@ import uuid
 
 from sqlalchemy import func, select, update
 
-from . import albums, metadata_cache, vinyl
+from . import albums, metadata_cache, spotify, vinyl
 from .db import DEMO, Play, Record, get, put
 from .library import public
 from .schema import Config, Device
@@ -149,6 +149,7 @@ class Playback:
     def __init__(self):
         self.config = Config()
         self.vinyl = vinyl.Vinyl()
+        self.spotify = spotify.SpotifyCatalog()
         self.device = Device()
         self.last_seen = 0
         self.wave = []
@@ -571,6 +572,8 @@ class Playback:
                 data["vinyl_confidence"] = (
                     "confirmed" if p.confidence != "predicted" else "estimated"
                 )
+            if not DEMO and data["state"] == "playing":
+                self.spotify.overlay(data, now)
         else:
             last = db.scalar(public().order_by(Play.started.desc()).limit(1))
             if last:

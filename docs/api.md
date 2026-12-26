@@ -16,6 +16,8 @@ The SPA and API share an origin. JSON is the default content type. Open `/api/ad
 
 The browser extrapolates position using a monotonic timer. A dash means unavailable. A tilde marks estimated side time. A predicted title shows **Estimated track**. The silent demo uses an illustrative waveform. The real progress display uses timing marks. The optional live visualizer receives 24 coarse FFT bins and an RMS envelope, never waveform samples.
 
+When Spotify catalog lookup is configured, a public playing snapshot can include `spotify_client_id` (public OAuth app ID) and `spotify` (optional unique 22-character `track`, `artist`, `album` and `next` IDs). Fields may be absent until verified or if unavailable or ambiguous. Private/offline/demo snapshots do not expose the new IDs; no Spotify secret or OAuth token is part of the API. See [Spotify setup](spotify.md).
+
 ## Pi protocol
 
 Send `Authorization: Bearer <DEVICE_TOKEN>` only to your backend over HTTPS. Never log request bodies or authentication headers. The token grants no owner access.

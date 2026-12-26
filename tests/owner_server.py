@@ -17,6 +17,8 @@ if __name__ == "__main__":
             MUSICBRAINZ_CONTACT="",
             LASTFM_KEY="",
             DISCOGS_TOKEN="",
+            SPOTIFY_CLIENT_ID="",
+            SPOTIFY_CLIENT_SECRET="",
         )
         port = 8120
         if "--demo" in sys.argv:

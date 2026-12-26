@@ -92,7 +92,7 @@ async def guard(req: Request, call):
             "X-Frame-Options": "DENY",
             "Referrer-Policy": "no-referrer",
             "Permissions-Policy": "microphone=(), camera=(self)",
-            "Content-Security-Policy": "default-src 'self'; img-src 'self' https://coverartarchive.org https://*.archive.org https://*.mzstatic.com data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; media-src 'self' blob:; connect-src 'self' "
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' https://coverartarchive.org https://*.archive.org https://*.mzstatic.com data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; media-src 'self' blob:; connect-src 'self' https://accounts.spotify.com https://api.spotify.com "
             + ORIGIN.replace("http", "ws", 1),
         }
     )

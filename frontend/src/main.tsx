@@ -17,6 +17,8 @@ import {
   BellOff,
   Disc3,
   ListMusic,
+  Music2,
+  Music,
   Gauge,
   RefreshCw,
   Timer,
@@ -37,7 +39,8 @@ import {
   PLAYER_LAYOUT_KEY,
   type PlayerLayout,
 } from "./player-layout";
-import { spotifySearch } from "./spotify";
+import { spotifyHref, spotifyId } from "./spotify";
+import { useSpotifyPlayback } from "./spotify-playback";
 import "./style.css";
 const Admin = lazy(() => import("./admin"));
 const states: Record<string, string> = {
@@ -81,6 +84,7 @@ function App() {
     [full, fs] = useState(false),
     [alerts, toggle] = useState(false),
     [message, notify] = useState("");
+  const spotify = useSpotifyPlayback(live?.spotify_client_id, notify);
   const group = page.startsWith("record/") ? "collection" : page;
   const [layout, setLayout] = useState<PlayerLayout>(() => {
     try {
@@ -202,6 +206,26 @@ function App() {
               <option value="minimal">Minimal</option>
             </select>
           )}
+          {group === "" && spotify.available && (
+            <button
+              type="button"
+              aria-label={
+                spotify.hasSession
+                  ? "Disconnect Spotify playback"
+                  : "Connect Spotify playback"
+              }
+              title={
+                spotify.hasSession
+                  ? "Disconnect Spotify playback"
+                  : "Connect Spotify playback"
+              }
+              aria-pressed={spotify.hasSession}
+              disabled={spotify.busy}
+              onClick={() => void spotify.connect()}
+            >
+              {spotify.hasSession ? <Music /> : <Music2 />}
+            </button>
+          )}
           {live?.alerts.length ? (
             <button
               aria-label={alerts ? "Disable alerts" : "Enable alerts"}
@@ -251,7 +275,11 @@ function App() {
           ) : page === "visualizer" && live.visual ? (
             <Visualizer d={live} />
           ) : live.state === "playing" ? (
-            <Player d={live} layout={layout} />
+            <Player
+              d={live}
+              layout={layout}
+              playSpotify={spotify.connected ? spotify.play : undefined}
+            />
           ) : (
             <Standby d={live} />
           )}
@@ -374,9 +402,11 @@ function Progress({
 function SpotifyLink({
   href,
   children,
+  onPlay,
 }: {
   href?: string;
   children: ReactNode;
+  onPlay?: () => void;
 }) {
   return href ? (
     <a
@@ -384,7 +414,27 @@ function SpotifyLink({
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      title="Find on Spotify"
+      title={
+        onPlay
+          ? "Play on Spotify (Ctrl/Cmd-click to open link)"
+          : "Open on Spotify"
+      }
+      onClick={
+        onPlay
+          ? (e) => {
+              if (
+                e.button === 0 &&
+                !e.ctrlKey &&
+                !e.metaKey &&
+                !e.shiftKey &&
+                !e.altKey
+              ) {
+                e.preventDefault();
+                onPlay();
+              }
+            }
+          : undefined
+      }
     >
       {children}
     </a>
@@ -392,7 +442,15 @@ function SpotifyLink({
     <>{children}</>
   );
 }
-function Player({ d, layout }: { d: Live; layout: PlayerLayout }) {
+function Player({
+  d,
+  layout,
+  playSpotify,
+}: {
+  d: Live;
+  layout: PlayerLayout;
+  playSpotify?: (id: string) => void;
+}) {
   const elapsed = Math.max(0, (useTime(250) - d.received) / 1000);
   const href = d.record_id ? "#/record/" + d.record_id : undefined;
   if (d.discogs_expires && Date.now() >= d.discogs_expires * 1000) {
@@ -411,6 +469,8 @@ function Player({ d, layout }: { d: Live; layout: PlayerLayout }) {
     };
   }
   const fields = layoutFields(layout);
+  const playLink = (id: unknown) =>
+    spotifyId(id) && playSpotify ? () => playSpotify(id) : undefined;
   const stage = useRef<HTMLDivElement>(null);
   const info = useRef<HTMLDivElement>(null);
   // Fit long metadata and small/short screens without clipping any selected
@@ -550,17 +610,34 @@ function Player({ d, layout }: { d: Live; layout: PlayerLayout }) {
                     : ""
               }
             >
-              <SpotifyLink href={spotifySearch("tracks", d.title, d.artist)}>
+              <SpotifyLink
+                href={spotifyHref(
+                  "tracks",
+                  d.spotify?.track,
+                  d.title,
+                  d.artist,
+                )}
+                onPlay={playLink(d.spotify?.track)}
+              >
                 {d.title}
               </SpotifyLink>
             </h1>
             <h2>
-              <SpotifyLink href={spotifySearch("artists", d.artist)}>
+              <SpotifyLink
+                href={spotifyHref("artists", d.spotify?.artist, d.artist)}
+              >
                 {d.artist}
               </SpotifyLink>
             </h2>
             <div className="metadata">
-              <SpotifyLink href={spotifySearch("albums", d.album, d.artist)}>
+              <SpotifyLink
+                href={spotifyHref(
+                  "albums",
+                  d.spotify?.album,
+                  d.album,
+                  d.artist,
+                )}
+              >
                 {d.album || "Unknown album"}
               </SpotifyLink>
               {fields.extra && !!d.year && <span>{d.year}</span>}
@@ -574,7 +651,10 @@ function Player({ d, layout }: { d: Live; layout: PlayerLayout }) {
               {d.order_source === "digital" ? "Next on album" : "Up next"}
             </small>
             <span>
-              <SpotifyLink href={spotifySearch("tracks", d.next, d.artist)}>
+              <SpotifyLink
+                href={spotifyHref("tracks", d.spotify?.next, d.next, d.artist)}
+                onPlay={playLink(d.spotify?.next)}
+              >
                 {d.next || "—"}
               </SpotifyLink>
             </span>
