@@ -21,7 +21,6 @@ import {
   RefreshCw,
   Timer,
   CornerDownRight,
-  ArrowUpRight,
   X,
 } from "lucide-react";
 import { clock, pad, speed, useLive, useTime, signal, type Live } from "./api";
@@ -31,11 +30,14 @@ import "@fontsource-variable/geist-mono";
 import { LiveWave } from "./waveform";
 import {
   playerLayout,
+  initialPlayerLayout,
+  LEGACY_PLAYER_LAYOUT_KEY,
   layoutFields,
   infoFit,
   PLAYER_LAYOUT_KEY,
   type PlayerLayout,
 } from "./player-layout";
+import { spotifySearch } from "./spotify";
 import "./style.css";
 const Admin = lazy(() => import("./admin"));
 const states: Record<string, string> = {
@@ -82,9 +84,12 @@ function App() {
   const group = page.startsWith("record/") ? "collection" : page;
   const [layout, setLayout] = useState<PlayerLayout>(() => {
     try {
-      return playerLayout(localStorage.getItem(PLAYER_LAYOUT_KEY));
+      return initialPlayerLayout(
+        localStorage.getItem(PLAYER_LAYOUT_KEY),
+        localStorage.getItem(LEGACY_PLAYER_LAYOUT_KEY),
+      );
     } catch {
-      return "full";
+      return "standard";
     }
   });
   useEffect(() => {
@@ -366,6 +371,27 @@ function Progress({
     </div>
   );
 }
+function SpotifyLink({
+  href,
+  children,
+}: {
+  href?: string;
+  children: ReactNode;
+}) {
+  return href ? (
+    <a
+      className="spotify-link"
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Find on Spotify"
+    >
+      {children}
+    </a>
+  ) : (
+    <>{children}</>
+  );
+}
 function Player({ d, layout }: { d: Live; layout: PlayerLayout }) {
   const elapsed = Math.max(0, (useTime(250) - d.received) / 1000);
   const href = d.record_id ? "#/record/" + d.record_id : undefined;
@@ -524,14 +550,19 @@ function Player({ d, layout }: { d: Live; layout: PlayerLayout }) {
                     : ""
               }
             >
-              {d.title}
+              <SpotifyLink href={spotifySearch("tracks", d.title, d.artist)}>
+                {d.title}
+              </SpotifyLink>
             </h1>
-            <h2>{d.artist}</h2>
+            <h2>
+              <SpotifyLink href={spotifySearch("artists", d.artist)}>
+                {d.artist}
+              </SpotifyLink>
+            </h2>
             <div className="metadata">
-              <a href={href}>
+              <SpotifyLink href={spotifySearch("albums", d.album, d.artist)}>
                 {d.album || "Unknown album"}
-                {href && <ArrowUpRight />}
-              </a>
+              </SpotifyLink>
               {fields.extra && !!d.year && <span>{d.year}</span>}
               {fields.extra && d.genre && <span>{d.genre}</span>}
             </div>
@@ -542,7 +573,11 @@ function Player({ d, layout }: { d: Live; layout: PlayerLayout }) {
             <small>
               {d.order_source === "digital" ? "Next on album" : "Up next"}
             </small>
-            <span>{d.next || "—"}</span>
+            <span>
+              <SpotifyLink href={spotifySearch("tracks", d.next, d.artist)}>
+                {d.next || "—"}
+              </SpotifyLink>
+            </span>
           </div>
         </div>
       </div>

@@ -56,6 +56,8 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     ).toHaveCount(0);
     await expect(page.getByText("Next track", { exact: true })).toBeVisible();
     await expect(page.locator(".times")).toContainText("03:20");
+    await expect(page.getByLabel("Player layout")).toHaveValue("standard");
+    await page.getByLabel("Player layout").selectOption("full");
     const footer = page.locator("footer");
     await expect(footer).toBeVisible();
     for (const label of ["Side", "Track", "Speed", "Session", "Flip in"]) {
@@ -167,7 +169,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await page.goto("/");
     const chooser = page.getByLabel("Player layout");
-    await expect(chooser).toHaveValue("full");
+    await expect(chooser).toHaveValue("standard");
     await expect(page.getByRole("heading", { name: live.title })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     for (const layout of ["full", "standard", "minimal"]) {
@@ -191,6 +193,22 @@ for (const [width, height] of [
         layout === "minimal" ? 1 : 2,
       );
       await expect(page.getByText(live.next, { exact: true })).toBeVisible();
+      const links = [
+        [live.title, "tracks", `${live.title} ${live.artist}`],
+        [live.artist, "artists", live.artist],
+        [live.album, "albums", `${live.album} ${live.artist}`],
+        [live.next, "tracks", `${live.next} ${live.artist}`],
+      ];
+      for (const [label, category, query] of links) {
+        const link = page.getByRole("link", { name: label, exact: true });
+        await expect(link).toHaveAttribute(
+          "href",
+          `https://open.spotify.com/search/${encodeURIComponent(query)}/${category}`,
+        );
+        await expect(link).toHaveAttribute("target", "_blank");
+        await expect(link).toHaveCSS("text-decoration-line", "none");
+      }
+
       await expect(page.getByRole("progressbar")).toBeVisible();
       await expect(page.getByText("Data provided by Discogs.")).toBeVisible();
       await expect
@@ -224,6 +242,12 @@ for (const [width, height] of [
         )
         .toEqual({ fits: true, outside: [] });
     }
+    const track = page.getByRole("link", { name: live.title, exact: true });
+    await track.hover();
+    await expect(track).toHaveCSS("text-decoration-line", "underline");
+    await expect(track).toHaveCSS("opacity", "1");
+    await page.mouse.move(0, 0);
+    await expect(track).toHaveCSS("text-decoration-line", "none");
     await page.reload();
     await expect(chooser).toHaveValue("minimal");
     await expect(page.locator(".playing")).toHaveClass(

@@ -46,6 +46,8 @@ test("Owner creates a record and publishes authenticated metadata", async ({
   const bars = page.locator(".wave g path");
   await expect(bars).toHaveAttribute("d", /M.*M.*M.*M/);
   expect((await bars.getAttribute("d"))!.match(/M/g)).toHaveLength(4);
+  await expect(page.getByLabel("Player layout")).toHaveValue("standard");
+  await page.getByLabel("Player layout").selectOption("full");
   await expect(page.locator("footer")).toBeVisible();
   await expect(page.locator("footer")).toContainText("33⅓");
   await expect(page.locator("footer")).toContainText("01");
