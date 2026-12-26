@@ -294,6 +294,31 @@ def resolve(track, album, ids, releases):
         discogs_ids=[r["id"] for r, _, _ in found if r["source"] == "discogs"],
     )
     sequence = unique("layout", [(i, tuple(canonical(t["title"]) for t in s)) for _, s, i in found])
+    # When editions differ, a reference layout can be chosen only from actual
+    # physical catalogue releases sharing the complete digital album order and
+    # known album year. This is NOT a claim about the record on the turntable.
+    if not (side and sequence) and reference and (album.get("year") or track.get("year")):
+        year = track.get("year") or album["year"]
+        ordered = [canonical(t["title"]) for t in album["tracks"]]
+        candidates = [
+            (r, s, i)
+            for r, s, i in found
+            if r["year"] == year and [name for _, name in layout(r)] == ordered
+        ]
+        if candidates and len({tuple(layout(r)) for r, _, _ in candidates}) == 1:
+            found = candidates
+            _, s, i = found[0]
+            side = s[i]["side"]
+            sequence = (i, tuple(canonical(t["title"]) for t in s))
+            result.update(side=side, layout_reference=True)
+    if not (side and sequence):
+        # A conflicting side layout is no reason to discard a known recording length.
+        result["duration"] = (
+            track["duration"]
+            or (reference or {}).get("duration")
+            or unique("duration", [s[i]["duration"] for _, s, i in found])
+            or 0
+        )
     if side and sequence:
         _, tracks, i = found[0]
         lengths = []
@@ -370,11 +395,16 @@ class Vinyl:
             if releases:
                 recording = db.get(RecordingMetadata, key)
                 try:
+                    reference, reference_expiry = player.spotify.reference_album(p.track, now)
+                    if reference:
+                        album = albums.merge(album, reference)
                     self.result = resolve(
                         p.track, album, values(recording) if recording else {}, releases
                     )
                     if self.result.get("discogs_ids"):
                         self.expires = cached["expires"]
+                    if reference_expiry:
+                        self.expires = min(self.expires or reference_expiry, reference_expiry)
                 except ERRORS as exc:
                     albums.trace("vinyl_invalid", error=type(exc).__name__)
         if before != self.result or key != previous_key:

@@ -458,9 +458,11 @@ function Player({
       ...d,
       side: "",
       rpm: 0,
-      index: 0,
-      count: 0,
-      next: "",
+      index: d.order_source === "digital" ? d.index : 0,
+      count: d.order_source === "digital" ? d.count : 0,
+      next: d.order_source === "digital" ? d.next : "",
+      order_source: d.order_source === "digital" ? "digital" : "unknown",
+      layout_reference: false,
       flip: null,
       discogs_ids: [],
       duration: d.discogs_duration ? 0 : d.duration,
@@ -536,10 +538,14 @@ function Player({
   ]);
   const automatic = d.vinyl_confidence === "estimated";
   const metrics = [
-    [Disc3, "Side", d.side || "—"],
+    [Disc3, d.layout_reference ? "Ref. side" : "Side", d.side || "-"],
     [
       ListMusic,
-      d.order_source === "digital" ? "Album track" : "Track",
+      d.layout_reference
+        ? "Ref. track"
+        : d.order_source === "digital"
+          ? "Album track"
+          : "Track",
       d.index ? (
         <>
           {pad(d.index)} <span className="dim">/ {pad(d.count)}</span>
@@ -562,9 +568,11 @@ function Player({
     ],
     [
       RefreshCw,
-      d.side && d.flip != null && !d.next && d.side === "B"
-        ? "Side ends"
-        : "Flip in",
+      d.layout_reference
+        ? "Ref. flip in"
+        : d.side && d.flip != null && !d.next && d.side === "B"
+          ? "Side ends"
+          : "Flip in",
       d.flip != null ? "~" + clock(d.flip - elapsed) : "—",
     ],
     [Timer, "Session", clock(d.session + elapsed, true)],
@@ -648,7 +656,11 @@ function Player({
           <div className="next">
             <CornerDownRight />
             <small>
-              {d.order_source === "digital" ? "Next on album" : "Up next"}
+              {d.layout_reference
+                ? "Next on reference"
+                : d.order_source === "digital"
+                  ? "Next on album"
+                  : "Up next"}
             </small>
             <span>
               <SpotifyLink
@@ -681,12 +693,14 @@ function Player({
                   title={
                     label === "Speed" && d.conflicts?.includes("rpm")
                       ? "Matching releases disagree on playback speed"
-                      : automatic &&
-                          (label === "Side" ||
-                            label === "Track" ||
-                            label === "Speed")
-                        ? "Estimated from matching vinyl releases"
-                        : undefined
+                      : d.layout_reference && label.startsWith("Ref.")
+                        ? "Reference layout from matching catalogue releases; your pressing is unconfirmed"
+                        : automatic &&
+                            (label === "Side" ||
+                              label === "Track" ||
+                              label === "Speed")
+                          ? "Estimated from matching vinyl releases"
+                          : undefined
                   }
                 >
                   {value}

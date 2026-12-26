@@ -120,3 +120,31 @@ test("initial empty collection, records, public history and ranges", async () =>
   assert.equal(stats.seconds, 122);
   assert.equal((await call("stats?end=bad")).status, 422);
 });
+
+test("automatically recognized albums are served from the public collection", async () => {
+  const records = [
+    { album: "Manual", id: 2, plays: 0 },
+    { album: "Heard", id: -321, automatic: true, plays: 1 },
+  ];
+  const history = [
+    {
+      album: "Heard",
+      artist: "Example",
+      title: "A",
+      started: 1735761600,
+      day: "2025-01-01",
+      session: "a",
+      record_id: null,
+      collection_id: -321,
+      seconds: 61,
+    },
+  ];
+  assert.equal(
+    (await call("publish/library", { history, records, zone: "UTC" })).status,
+    200,
+  );
+  assert.deepEqual(await (await call("records/-321")).json(), records[1]);
+  const stats = await (await call("stats?end=2025-01-02")).json();
+  assert.equal(stats.coverage, 50);
+  assert.deepEqual(stats.unplayed, ["Manual"]);
+});

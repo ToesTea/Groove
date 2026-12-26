@@ -185,3 +185,15 @@ def test_art(admin):
     assert response.status_code == 200, response.text
     assert admin.get(response.json()["art"]).headers["content-type"] == "image/jpeg"
     assert admin.post("/api/admin/art", files={"file": ("fake.png", b"no")}).status_code == 422
+
+
+def test_loud_threshold_owner_config_and_pi_advice(admin):
+    assert admin.get("/api/admin/status").json()["config"]["loud_threshold"] is None
+    for invalid in (-61, 0):
+        assert admin.put("/api/admin/config", json={"loud_threshold": invalid}).status_code == 422
+    config(admin, loud_threshold=-25)
+    assert admin.get("/api/admin/status").json()["config"]["loud_threshold"] == -25
+    assert update(admin, state="idle", title=None).json()["loud_threshold"] == -25
+    assert "loud_threshold" not in admin.get("/api/live").json()
+    config(admin, loud_threshold=None)
+    assert update(admin, num=2, state="idle", title=None).json()["loud_threshold"] is None

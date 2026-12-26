@@ -372,3 +372,101 @@ def test_first_track_after_noisy_flip_without_side_metadata(rig):
         assert len(rig.calls) == 2
 
     asyncio.run(flow())
+
+
+def test_loud_speaker_mode_recognizes_sustained_signal_above_calibrated_level(rig):
+    async def flow():
+        # Flat-spectrum numerical fixture: deliberately rejected by the normal
+        # tonal gate. Nothing is recorded, played, or sent to a real provider.
+        loud = np.random.default_rng(42).normal(0, 0.1, TONE_A.shape)
+        rig.cloud.cfg["loud_threshold"] = -25
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(20, loud * 0.1)
+        assert not rig.calls
+        await rig.drive(0.5, loud)
+        await rig.drive(12, SILENCE)
+        assert not rig.calls
+        start = rig.clock.now
+        await rig.drive(13, loud)
+        assert len(rig.calls) == 1, rig.calls
+        assert rig.calls[0] - start == 12
+        await rig.drive(40, loud)
+        assert len(rig.calls) == 1
+
+    asyncio.run(flow())
+
+
+def test_loud_override_ignored_for_audd(rig, monkeypatch):
+    async def flow():
+        rig.agent.provider = "audd"
+        monkeypatch.setenv("GROOVE_PROVIDER", "audd")
+        monkeypatch.setenv("AUDD_TOKEN", "test-only")
+        rig.cloud.cfg["loud_threshold"] = -25
+        called = []
+
+        async def fake_audd(*args):
+            called.append(True)
+            return dict(title="Track", artist="Artist", position=8)
+
+        monkeypatch.setattr(main, "audd", fake_audd)
+        loud = np.random.default_rng(42).normal(0, 0.1, TONE_A.shape)
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(20, loud)
+        assert not called
+        await rig.drive(12, TONE_A)
+        assert called == [True]
+
+    asyncio.run(flow())
+
+
+def test_loud_mode_can_be_disabled_and_cannot_exceed_budget(rig):
+    async def flow():
+        loud = np.random.default_rng(42).normal(0, 0.1, TONE_A.shape)
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(20, loud)
+        assert not rig.calls  # default is the original spectral gate
+        rig.cloud.cfg["loud_threshold"] = -25
+        rig.cloud.cfg["budget"] = 1
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(13, loud)
+        assert len(rig.calls) == 1
+        await rig.drive(165, loud)
+        assert len(rig.calls) == 1 and rig.agent.budget.used() == 1
+        assert any(e["result"] == "limit" for e in rig.cloud.events)
+        rig.cloud.cfg["loud_threshold"] = None
+        rig.cloud.cfg["budget"] = 20
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(30, loud)
+        assert len(rig.calls) == 1
+        await rig.drive(15, TONE_A)
+        assert len(rig.calls) == 2
+
+    asyncio.run(flow())
+
+
+def test_disabling_loud_mode_cancels_pending_fingerprint(rig, monkeypatch):
+    async def flow():
+        cancelled = asyncio.Event()
+        started = asyncio.Event()
+
+        async def pending(sample, rate):
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+
+        monkeypatch.setattr(main, "fingerprint", pending)
+        loud = np.random.default_rng(42).normal(0, 0.1, TONE_A.shape)
+        rig.cloud.cfg["loud_threshold"] = -25
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(13, loud)
+        assert started.is_set() and rig.agent.upload is not None
+        rig.cloud.cfg["loud_threshold"] = None
+        await rig.agent.heartbeat(rig.cloud)
+        await rig.drive(25, loud)
+        assert cancelled.is_set() and rig.agent.upload is None
+        assert rig.agent.budget.used() == 1
+        assert all(not e.get("match") for e in rig.cloud.events)
+
+    asyncio.run(flow())

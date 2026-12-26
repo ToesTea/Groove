@@ -32,6 +32,8 @@ class Detector:
         self.audio = deque(maxlen=seconds * 4)
         self.envelope = deque(maxlen=400)
         self.votes = deque(maxlen=32)
+        self.loud_votes = deque(maxlen=self.audio.maxlen)
+        self.loud_trigger = False
         self.energy = deque(maxlen=16)
         self.quiet = 0
         self.frame = {"bands": [0] * 24, "level": 0}
@@ -49,7 +51,7 @@ class Detector:
         self.change_votes = 0
         self.changed = False
 
-    def push(self, block, threshold, side_end=False, rpm=33):
+    def push(self, block, threshold, side_end=False, rpm=33, loud_threshold=None):
         x = block.astype(np.float32, copy=False)
         x = x - x.mean()
         rms = np.sqrt(np.mean(x * x))
@@ -70,6 +72,10 @@ class Detector:
             "level": round(float(np.clip((db + 70) / 60, 0, 1)) * 31) / 31,
         }
         loud = db >= threshold
+        # Optional calibrated speaker-side gate. Require most of a complete
+        # sample above the higher threshold, not a single loud transient.
+        loud_enough = loud_threshold is not None and db >= max(threshold, loud_threshold)
+        self.loud_votes.append(bool(loud_enough))
         # Sustained energy with bass, treble and tonal structure. Conservative speech gate.
         power = spectrum**2
         total = power.sum() + 1e-12
@@ -96,7 +102,7 @@ class Detector:
                 and max(self.energy) - min(self.energy) > 3
             )
         self.votes.append(bool(loud and tonal))
-        if loud and tonal:
+        if loud and (tonal or loud_enough):
             profile = 20 * np.log10(bands + 1e-8)
             self.profiles.append(np.clip(profile - profile.max(), -45, 0))
         else:
@@ -123,9 +129,15 @@ class Detector:
         self.block += 1
         self.quiet = 0 if loud else self.quiet + 1
         self.interrupted = self.quiet >= 8
-        self.music = (
-            len(self.audio) == self.audio.maxlen and sum(self.votes) >= 18 and self.quiet == 0
+        ready = len(self.audio) == self.audio.maxlen and self.quiet == 0
+        spectral_music = ready and sum(self.votes) >= 18
+        self.loud_trigger = bool(
+            ready
+            and loud_enough
+            and sum(self.loud_votes) * 4 >= self.audio.maxlen * 3
+            and not spectral_music
         )
+        self.music = spectral_music or self.loud_trigger
         if self.music:
             self.active = True
             self.last_music = self.block
@@ -138,6 +150,8 @@ class Detector:
             self.music = False
             self.audio.clear()
             self.votes.clear()
+            self.loud_votes.clear()
+            self.loud_trigger = False
             self.profiles.clear()
             self.mark_attempt()
         # A timing hint and a periodic envelope are not proof of runout:

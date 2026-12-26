@@ -491,7 +491,16 @@ class Playback:
     def advice(self, now):
         # Only the Pi sees timing hints. No credentials or library content.
         cfg = self.config.model_dump(
-            include={"mic", "recognize", "threshold", "device", "interval", "budget", "visual"}
+            include={
+                "mic",
+                "recognize",
+                "threshold",
+                "loud_threshold",
+                "device",
+                "interval",
+                "budget",
+                "visual",
+            }
         )
         cfg["visual"] = cfg["visual"] and self.config.public and self.state == "playing"
         p = self.current
@@ -572,6 +581,8 @@ class Playback:
                 data.update(self.digital_order)
                 data["vinyl_confidence"] = "unknown"
                 self.vinyl.overlay(data, self.metadata_key, now, pos, self.timed)
+                if not DEMO and data["state"] == "playing":
+                    self.spotify.apply_metadata(data, now)
             else:
                 data["vinyl_confidence"] = (
                     "confirmed" if p.confidence != "predicted" else "estimated"

@@ -62,6 +62,7 @@ class Config(Model):
     recognize: bool = False
     device: str = ""
     threshold: int = Field(-43, ge=-75, le=-10)
+    loud_threshold: int | None = Field(None, ge=-60, le=-3)
     interval: int = Field(160, ge=45, le=900)
     budget: int = Field(250, ge=0, le=100000)
     unit_cost: float = Field(0.005, ge=0, le=10)

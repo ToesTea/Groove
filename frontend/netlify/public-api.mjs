@@ -100,7 +100,7 @@ export async function handle(request, store, verifier) {
         })
       : missing();
   }
-  if (!/^(history|stats|records(?:\/\d+)?)$/.test(path)) return missing();
+  if (!/^(history|stats|records(?:\/-?\d+)?)$/.test(path)) return missing();
   const { records, history, zone } = (await store.get("library", {
     type: "json",
   })) ?? { records: [], history: [], zone: "UTC" };

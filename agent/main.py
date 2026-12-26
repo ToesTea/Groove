@@ -213,7 +213,16 @@ class Agent:
         res.raise_for_status()
         cfg = res.json()
         self.touch = time.monotonic()
-        if not cfg["mic"] or any(cfg[k] != self.cfg.get(k) for k in ["device", "recognize"]):
+        # Changing the opt-in threshold invalidates buffered samples and any
+        # in-flight request. Never use the volume-only gate with raw AudD uploads.
+        loud_changed = self.provider == "shazamio" and cfg.get("loud_threshold") != self.cfg.get(
+            "loud_threshold"
+        )
+        if (
+            not cfg["mic"]
+            or loud_changed
+            or any(cfg[k] != self.cfg.get(k) for k in ["device", "recognize"])
+        ):
             self.stop()
         if not cfg["visual"]:
             self.wave.clear()
@@ -272,7 +281,13 @@ class Agent:
         if x is not None:
             self.last_audio = stamp
             was_music = dsp.music
-            dsp.push(x, cfg["threshold"], cfg["side_end"], cfg["rpm"])
+            dsp.push(
+                x,
+                cfg["threshold"],
+                cfg["side_end"],
+                cfg["rpm"],
+                loud_threshold=cfg.get("loud_threshold") if self.provider == "shazamio" else None,
+            )
             if was_music and not dsp.music:
                 self.music_gap_since = now
             elif dsp.music and self.music_gap_since is not None:
@@ -336,7 +351,11 @@ class Agent:
             signature = self.provider == "shazamio"
             if (signature or token) and self.budget.reserve(cfg["budget"]):
                 self.state = "recognizing"
-                log("recognition_attempt", provider=self.provider)
+                log(
+                    "recognition_attempt",
+                    provider=self.provider,
+                    trigger="level" if dsp.loud_trigger else "music",
+                )
                 if change_due:
                     self.change_cooldown = now + CHANGE_COOLDOWN
                     if self.missed:

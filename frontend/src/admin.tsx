@@ -359,7 +359,13 @@ function Device({
       </p>
       <label>
         Input level <meter min={0} max={1} value={d.level} />{" "}
-        {d.mic ? "Open" : "Closed"}
+        {d.mic
+          ? d.level >= 1
+            ? "≥ -10 dBFS"
+            : d.level <= 0
+              ? "≤ -70 dBFS"
+              : `≈ ${Math.round(d.level * 60 - 70)} dBFS`
+          : "Closed"}
       </label>
       <p>
         {fingerprints
@@ -433,6 +439,43 @@ function Device({
           ...(fingerprints ? {} : { unit_cost: "Estimated USD per request" }),
         }}
       />
+      {fingerprints && (
+        <>
+          <h3>Speaker-side recognition</h3>
+          <label>
+            <input
+              type="checkbox"
+              checked={c.loud_threshold != null}
+              onChange={(e) =>
+                set({ ...c, loud_threshold: e.target.checked ? -25 : null })
+              }
+            />
+            Force recognition above a calibrated input level
+          </label>
+          {c.loud_threshold != null && (
+            <label>
+              Loud-input threshold (−60 to −3 dBFS)
+              <input
+                type="number"
+                min={-60}
+                max={-3}
+                step={1}
+                value={c.loud_threshold}
+                onChange={(e) =>
+                  set({ ...c, loud_threshold: Number(e.target.value) })
+                }
+              />
+            </label>
+          )}
+          <p>
+            Set the threshold above the level of normal conversation, but below
+            the level of playing music. The normal input threshold still
+            applies. Sustained loud sound can trigger a Shazam fingerprint even
+            without a tonal match; loud voices and other noises may also trigger
+            a request. Raw audio remains on the Pi.
+          </p>
+        </>
+      )}
       <h3>Available visitor alerts</h3>
       <div className="row">
         {["5", "1", "end", "runout"].map((x) => (

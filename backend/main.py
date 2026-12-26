@@ -268,12 +268,27 @@ async def enrich_spotify():
     # Never look up a next track from a session that changed during the request.
     if player.current is not p or not player.config.public or player.state != "playing":
         return
-    if data.get("next"):
+    await player.spotify.lookup_album(artist, title, album, data.get("year"), time.time())
+    if player.current is not p or not player.config.public or player.state != "playing":
+        return
+    if not data.get("record_id") and (
+        not data.get("duration")
+        or not data.get("index")
+        or (data.get("side") and data.get("position_known") and data.get("flip") is None)
+    ):
+        await player.spotify.lookup_tracks(data, time.time())
+    if player.current is not p or not player.config.public or player.state != "playing":
+        return
+    if data.get("next") and not player.spotify.track_match(data, data["next"], time.time()):
         await player.spotify.lookup(artist, data["next"], album, time.time())
     if player.current is p and player.config.public and player.state == "playing":
         with Session() as db:
+            vinyl_changed = player.vinyl.refresh(player, db, time.time())
             fresh = player.snapshot(db, time.time())
-        if fresh.get("spotify") != data.get("spotify"):
+        if vinyl_changed or any(
+            fresh.get(k) != data.get(k)
+            for k in ("spotify", "duration", "index", "count", "next", "order_source")
+        ):
             player.revision += 1
             publish()
 
@@ -402,8 +417,9 @@ def record(id: int):
 @app.get("/api/history")
 def history(limit: int = Query(100, ge=1, le=5000), offset: int = Query(0, ge=0)):
     with Session() as db:
+        index = library.collection_index(db)
         return [
-            library.row(p)
+            library.row(p, index=index)
             for p in db.scalars(
                 library.public().order_by(Play.started.desc()).offset(offset).limit(limit)
             )

@@ -56,7 +56,7 @@ export function Collection({ rev }: { rev: number }) {
       ? b.plays - a.plays
       : sort === "Recently played"
         ? b.last - a.last
-        : sort === "Recently acquired"
+        : sort === "Recently added"
           ? a.acquired_rank - b.acquired_rank
           : sort === "Year"
             ? b.year - a.year
@@ -91,7 +91,7 @@ export function Collection({ rev }: { rev: number }) {
             "Year",
             "Most played",
             "Recently played",
-            "Recently acquired",
+            "Recently added",
           ].map((x) => (
             <option key={x}>{x}</option>
           ))}
@@ -123,7 +123,14 @@ export function Collection({ rev }: { rev: number }) {
               <option value="">
                 {f === "rpm" ? "RPM" : f[0].toUpperCase() + f.slice(1)}
               </option>
-              {[...new Set(data.map((a) => String(a[f])).filter(Boolean))]
+              {[
+                ...new Set(
+                  data
+                    .map((a) => a[f])
+                    .filter(Boolean)
+                    .map(String),
+                ),
+              ]
                 .sort()
                 .map((v) => (
                   <option key={v} value={v}>
@@ -181,16 +188,28 @@ export function Details({ id, rev }: { id: number; rev: number }) {
           </small>
           <h1>{a.album}</h1>
           <h2>{a.artist}</h2>
+          {a.automatic && (
+            <small className="dim">
+              Recognized album · pressing not registered
+            </small>
+          )}
           <dl>
             {Object.entries({
-              Format: a.size + "″ · " + speed(a.rpm) + " RPM",
-              Label: a.label,
-              Catalog: a.catalog,
-              Pressing: a.country,
-              Color: a.color,
-              Runtime: a.tracks.every((t) => t.duration)
-                ? clock(a.tracks.reduce((r, t) => r + t.duration, 0))
-                : "—",
+              ...(!a.automatic
+                ? {
+                    Format: a.size + "″ · " + speed(a.rpm) + " RPM",
+                    Label: a.label,
+                    Catalog: a.catalog,
+                    Pressing: a.country,
+                    Color: a.color,
+                  }
+                : {}),
+              Runtime:
+                a.tracklist_source !== "heard" &&
+                a.tracks.length > 0 &&
+                a.tracks.every((t) => t.duration)
+                  ? clock(a.tracks.reduce((r, t) => r + t.duration, 0))
+                  : "—",
               Plays: a.plays,
               "Time played": clock(a.seconds, true),
               "First played": day(a.first),
@@ -204,7 +223,13 @@ export function Details({ id, rev }: { id: number; rev: number }) {
           </dl>
           {[...new Set(a.tracks.map((t) => t.side))].map((s) => (
             <div key={s}>
-              <h3>Side {s}</h3>
+              <h3>
+                {s
+                  ? `Side ${s}`
+                  : a.tracklist_source === "catalogue"
+                    ? "Album tracklist"
+                    : "Recognized tracks"}
+              </h3>
               {a.tracks
                 .filter((t) => t.side === s)
                 .map((t, i) => (

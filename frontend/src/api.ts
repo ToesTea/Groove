@@ -20,6 +20,8 @@ export type Album = {
   last: number;
   seconds: number;
   acquired_rank: number;
+  automatic?: boolean;
+  tracklist_source?: "catalogue" | "heard";
   mbid?: string;
 };
 export type Play = {
@@ -29,6 +31,7 @@ export type Play = {
   album: string;
   art: string;
   record_id: number | null;
+  collection_id?: number | null;
   started: number;
   seconds: number;
   duration: number;
@@ -64,6 +67,7 @@ export type Live = {
   rpm: number;
   flip: number | null;
   vinyl_confidence?: "confirmed" | "estimated" | "unknown";
+  layout_reference?: boolean;
   track_position?: string;
   discogs_ids?: string[];
   discogs_expires?: number;

@@ -236,3 +236,30 @@ def test_discogs_format_speed():
     assert parse('12"', "Album")["rpm"] == 0
     assert parse("LP", "78 RPM")["rpm"] == 0
     assert parse("33 RPM", "45 RPM")["mixed_speed"]
+
+
+def test_duration_survives_conflicting_sides():
+    track = dict(ALBUM, title="Risk", duration=0)
+    a = vinyl.parse("discogs", pressing(), track)
+    b = vinyl.parse("discogs", pressing(rid=456, split=9), track)
+    result = vinyl.resolve(track, {}, {}, [a, b])
+    assert result["duration"] == 180
+    assert not result["side"] and not result.get("index") and "tail" not in result
+    b["tracks"][8]["duration"] = 190
+    result = vinyl.resolve(track, {}, {}, [a, b])
+    assert not result.get("duration") and "duration" in result["conflicts"]
+
+
+def test_catalog_reference_layout_is_distinct_from_confirmed_pressing():
+    track = dict(ALBUM, title="Risk", duration=0, year=2010)
+    a = vinyl.parse("discogs", pressing(), track)
+    b = vinyl.parse("discogs", pressing(rid=456, split=9), track)
+    b["year"] = 2020
+    album = dict(tracks=[dict(title=t, position=i, duration=180) for i, t in enumerate(SONGS, 1)])
+    result = vinyl.resolve(track, album, {}, [a, b])
+    assert result["layout_reference"] and result["side"] == "B" and result["index"] == 3
+    assert "layout" in result["conflicts"] and "side" in result["conflicts"]
+    assert result["tail"] == 360
+    b["year"] = 2010
+    result = vinyl.resolve(track, album, {}, [a, b])
+    assert not result.get("layout_reference") and not result["side"]

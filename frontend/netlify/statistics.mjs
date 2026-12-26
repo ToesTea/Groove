@@ -48,16 +48,17 @@ export function statistics(history, collection, zone, params) {
     rotation = 0,
     annual = 0;
   for (const p of history) {
-    heard.add(p.record_id);
+    const collectionId = p.collection_id ?? p.record_id;
+    heard.add(collectionId);
     if (Number(p.day.slice(0, 4)) === year) annual += p.seconds;
     if (p.day < start || p.day > end) continue;
     count++;
     seconds += p.seconds;
     const label = p.artist + " · " + (p.album || "Unknown");
-    const id = JSON.stringify([p.session, p.record_id || label]);
+    const id = JSON.stringify([p.session, collectionId ?? label]);
     if (!pressings.has(id)) add(albums, label);
     pressings.add(id);
-    if (ids.has(p.record_id)) matched.add(p.record_id);
+    if (ids.has(collectionId)) matched.add(collectionId);
     add(artists, p.artist);
     add(songs, p.title + " · " + p.artist);
     if (p.genre) add(genres, p.genre);
@@ -102,7 +103,11 @@ export function statistics(history, collection, zone, params) {
     streak,
     rotation: Math.round(rotation),
     coverage: Math.round((100 * matched.size) / Math.max(1, collection.length)),
-    unplayed: collection.filter((r) => !heard.has(r.id)).map((r) => r.album),
+    unplayed: collection
+      .filter((r) =>
+        typeof r.plays === "number" ? r.plays === 0 : !heard.has(r.id),
+      )
+      .map((r) => r.album),
     top_albums: top(albums),
     top_artists: top(artists),
     top_songs: top(songs),
